@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { FIXED_STEP } from "@/features/ball/ball-simulation";
+import { FIXED_STEP, isInBounds } from "@/features/ball/ball-simulation";
+import { readBallMark } from "@/features/gameplay/ball-mark";
 import { AVERAGE_ATTRIBUTES } from "@/features/gameplay/attributes";
 import { DEFAULT_LOOKS } from "@/features/player/look";
 import { seededRandom } from "@/lib/random";
@@ -33,7 +34,8 @@ describe("máy đấu với máy", () => {
       if (world.flight!.owner !== team) crossings++;
     };
     world.onPoint = () => rallies++;
-    run(world, 420, () => world.phase === "finished");
+    // Trận 7 điểm phải hơn nhau hai điểm mới xong; hai đội ngang sức giằng co tới 20–22 thì mất gần chín phút.
+    run(world, 900, () => world.phase === "finished");
     expect(world.phase).toBe("finished");
     expect(world.scoreboard.score.winner).not.toBeNull();
     // Có qua có lại chứ không phải phát là hết: mỗi pha hơn ba chạm, bóng sang lưới hơn một lần.
@@ -202,6 +204,144 @@ describe("có người chơi trong đội", () => {
   });
 });
 
+describe("vệt bóng trên sàn", () => {
+  it("bóng chạm sàn thì để lại vệt đúng chỗ đó, trong hay ngoài khớp với phán quyết; vệt ở lại tới lượt phát sau mới xoá", () => {
+    // Máy mức Dễ đánh hỏng nhiều, nên có cả bóng trong sân lẫn bóng ngoài sân để soi.
+    const world = createWorld({ size: 4, levels: ["easy", "easy"], format: FORMATS.full });
+    let [landings, kept] = [0, 0];
+    expect(world.ballMark).toBeNull();
+    world.onContact = ({ isLanding, point, inBounds }) => {
+      if (!isLanding) return;
+      landings++;
+      expect(world.ballMark).toEqual(readBallMark(point, world.now));
+      expect(world.ballMark!.inBounds).toBe(inBounds);
+      expect(world.ballMark!.inBounds).toBe(isInBounds(point));
+    };
+    world.onPoint = ({ reason }) => {
+      // Bóng rơi ngoài sân thì vệt trên sàn cũng phải nói là ngoài sân.
+      if (reason === "out") expect(world.ballMark?.inBounds).toBe(false);
+    };
+    world.onPhase = (phase) => {
+      if (phase === "serving") expect(world.ballMark).toBeNull();
+      if (phase === "setup" && world.ballMark) kept++;
+    };
+    run(world, 240);
+    expect(landings).toBeGreaterThan(10);
+    // Hết pha bóng, lúc hai đội về chỗ, vệt vẫn còn đó để xem lại.
+    expect(kept).toBeGreaterThan(10);
+  });
+});
+
+describe("thể lực trong trận", () => {
+  it("bóng trong cuộc thì ai chạy, nhảy, ra đòn đều vơi dần và không hồi lại; có đội ghi điểm là cả hai đội đầy lại ngay", () => {
+    const world = createWorld({ size: 4, levels: ["hard", "hard"], format: FORMATS.full });
+    const read = () => world.athletes.map(({ control }) => control.stamina.value);
+    let [points, lowest, wasLive] = [0, 1, false];
+    let before = read();
+    world.onPoint = () => {
+      points++;
+      expect(read()).toEqual(world.athletes.map(() => 1));
+    };
+    run(world, 200, () => {
+      const now = read();
+      const isLive = world.phase === "rally" && !world.isBallDead;
+      if (isLive && wasLive) {
+        now.forEach((value, i) => expect(value).toBeLessThanOrEqual(before[i]));
+        lowest = Math.min(lowest, ...now);
+      }
+      [wasLive, before] = [isLive, now];
+      return false;
+    });
+    expect(points).toBeGreaterThan(8);
+    // Pha bóng dài thì có người mất hơn một phần tư thể lực, đủ để chậm chân thấy rõ.
+    expect(lowest).toBeLessThan(0.75);
+    expect(lowest).toBeGreaterThan(0.1);
+  });
+
+  it("đội máy đã mệt thì nhận ra đường bóng chậm hơn: cùng một quả phát, đội cạn thể lực bắt đầu chạy đón muộn hơn đội còn khoẻ", () => {
+    const getDelay = (stamina: number) => {
+      const world = createWorld({ size: 3, firstServer: 0 });
+      let servedAt = Infinity;
+      world.onHit = (hit) => {
+        if (hit.kind === "serve") servedAt = Math.min(servedAt, world.now);
+      };
+      const receivers = world.bots[1].bots;
+      run(world, 30, () => {
+        for (const { control } of world.teams[1]) control.stamina.value = stamina;
+        return servedAt < Infinity && receivers.some(({ job }) => job !== null && job.kind !== "go");
+      });
+      expect(servedAt).toBeLessThan(Infinity);
+      return world.now - servedAt;
+    };
+    const [fresh, spent] = [1, 0].map(getDelay);
+    expect(fresh).toBeGreaterThan(0.15);
+    expect(spent).toBeGreaterThan(fresh * 1.3);
+  });
+});
+
+describe("ai mắc lỗi", () => {
+  it("đội mất điểm vì lỗi thì pha bóng ghi lại người mắc lỗi: người của đội thua đã chạm bóng sau cùng; điểm do đối phương ghi thì không ai lỗi", () => {
+    // Máy mức Dễ đánh hỏng nhiều kiểu: ra ngoài, phát hỏng, để rơi trên sân mình.
+    const world = createWorld({ size: 4, levels: ["easy", "easy"], format: FORMATS.full });
+    const seen = new Map<string, number>();
+    let named = 0;
+    let last: { team: number; order: number } | null = null;
+    world.onHit = (_, athlete) => (last = athlete);
+    // Ghi điểm xong là bảng điểm đã xoay sang người phát kế tiếp, nên phải nhớ người phát của chính pha này.
+    let server = world.server;
+    world.onPhase = (phase) => {
+      if (phase === "serving") server = world.server;
+    };
+    world.onPoint = ({ winner, reason, scorer, culprit }) => {
+      seen.set(reason, (seen.get(reason) ?? 0) + 1);
+      if (reason === "kill" || reason === "ace" || reason === "block") {
+        expect(culprit).toBeNull();
+        return expect(scorer?.team).toBe(winner);
+      }
+      expect(scorer).toBeNull();
+      if (!culprit) return;
+      named++;
+      expect(culprit.team).toBe(1 - winner);
+      // Phát hỏng hay quá giờ thì lỗi của người phát; còn lại là người vừa chạm bóng, nếu người đó thuộc đội thua.
+      if (reason === "serveFault" || reason === "serveClock") expect(culprit).toBe(server);
+      else if (last?.team === culprit.team) expect(culprit.order).toBe(last.order);
+    };
+    run(world, 300);
+    const faults = [...seen].filter(([reason]) => !["kill", "ace", "block"].includes(reason)).reduce((sum, [, count]) => sum + count, 0);
+    expect(faults).toBeGreaterThan(4);
+    expect(new Set([...seen.keys()].filter((reason) => !["kill", "ace", "block"].includes(reason))).size).toBeGreaterThan(1);
+    // Gần như lỗi nào cũng quy được cho một người.
+    expect(named).toBeGreaterThan(faults * 0.8);
+  });
+});
+
+describe("ai chạm bóng trước", () => {
+  it("mỗi bước vật lý, đội ở bên lưới đang có bóng được ra đòn trước, nên hai người cùng với tới bóng thì người ở bên đó chạm trước", () => {
+    const world = createWorld({ size: 4 });
+    const order: number[] = [];
+    let near = 0;
+    for (const { team, control } of world.athletes) {
+      const tick = control.tick.bind(control);
+      control.tick = (time) => {
+        // Bên có bóng tính ngay trước khi người đầu tiên ra đòn, vì đầu bước bóng có thể vừa được trao cho người phát.
+        if (order.length === 0) near = world.ball.position.x >= 0 ? 0 : 1;
+        order.push(team);
+        tick(time);
+      };
+    }
+    const sides = new Set<number>();
+    run(world, 40, () => {
+      order.length = 0;
+      world.tick();
+      expect(order).toEqual([...Array(4).fill(near), ...Array(4).fill(1 - near)]);
+      sides.add(near);
+      return false;
+    });
+    // Bóng đã ở cả hai bên lưới trong lúc thử.
+    expect(sides.size).toBe(2);
+  });
+});
+
 describe("cảm xúc sau mỗi điểm", () => {
   const CELEBRATE = ["A16", "E08"];
   const DISAPPOINTED = ["A17", "E13"];
@@ -220,7 +360,8 @@ describe("cảm xúc sau mỗi điểm", () => {
       if (new Set(startedAt.values()).size > 1) staggered++;
     };
     world.onPoint = () => points++;
-    run(world, 90, () => {
+    // Chắn trúng không còn là ăn điểm ngay nên pha bóng dài hơn: cho đủ thời gian để đánh xong sáu điểm.
+    run(world, 180, () => {
       if (world.phase !== "point") return points >= 6 && world.phase === "serving";
       world.athletes.forEach((athlete, i) => {
         const id = getReaction(athlete);
@@ -246,7 +387,7 @@ describe("cảm xúc sau mỗi điểm", () => {
         // Lúc trọng tài cho phát thì không còn ai đang ăn mừng hay ủ rũ.
         if (phase === "serving") expect(world.athletes.filter(({ motion }) => motion.isReacting)).toEqual([]);
       };
-      run(world, 45);
+      run(world, 75);
       return log.filter((entry) => !entry.startsWith("rally"));
     };
     const cheering = timeline(true);

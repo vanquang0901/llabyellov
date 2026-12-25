@@ -7,6 +7,7 @@ import { BALL_CONFIG } from "@/features/ball/ball-config";
 import { FIXED_STEP } from "@/features/ball/ball-simulation";
 import { createAthleteCast, type Identity } from "@/features/gameplay/athlete-cast";
 import { createBallEffects } from "@/features/gameplay/ball-effects";
+import { getMarkFacing, type BallMark, type MarkFacing } from "@/features/gameplay/ball-mark";
 import { createBallView } from "@/features/gameplay/ball-view";
 import type { Feedback } from "@/features/gameplay/hud/captions";
 import { createControls } from "@/features/gameplay/input/create-controls";
@@ -16,9 +17,9 @@ import { AWAY_KIT, getContrastingKit, HOME_KIT, type Kit } from "@/features/play
 import { createVfx } from "@/features/vfx/create-vfx";
 import type { FeedbackEvent, VfxFrame } from "@/features/vfx/events";
 import type { VfxQuality } from "@/features/vfx/vfx-config";
-import { CAMERA_IDS, getCameraShot, getPortraitShot, type CameraModeId } from "./camera-modes";
+import { CAMERA_IDS, getCameraShot, getPortraitShot, turnShot, type CameraModeId } from "./camera-modes";
 import { Commentator } from "./commentator";
-import { getDisplayName, type Member } from "./lineup";
+import { getCallName, type Member } from "./lineup";
 import type { Score } from "./match-rules";
 import { MatchWorld, type MatchOptions, type Phase } from "./match-world";
 import { createNameTags } from "./name-tags";
@@ -26,7 +27,7 @@ import { MatchRelay } from "./net/match-relay";
 import type { NetBody } from "./net/messages";
 import { createPlayerMarker } from "./player-marker";
 import type { PointReason } from "./rally-rules";
-import type { TeamId } from "./sides";
+import { getOpponent, type TeamId } from "./sides";
 
 const HUD_INTERVAL_MS = 100;
 const FOLLOW_SPEED = 5;
@@ -36,7 +37,7 @@ const WHISTLES: Partial<Record<Phase, AudioCue>> = { serving: "whistle", point: 
 
 export type MatchStart = Omit<MatchOptions, "netHeight"> & {
   netHeight: NetHeight;
-  /** Đồng phục đội nhà và đội khách. Đội khách tự đổi sang bộ khác hẳn nếu hai màu áo dễ lẫn với nhau. */
+  /** Đồng phục đội 0 và đội 1. Đội 1 tự đổi sang bộ khác hẳn nếu hai màu áo dễ lẫn với nhau. */
   kits?: Kits;
   /** Trận chạy phía sau màn hình thiết lập: không có tiếng và không nhận phím. */
   isDemo?: boolean;
@@ -44,10 +45,14 @@ export type MatchStart = Omit<MatchOptions, "netHeight"> & {
 export type Kits = readonly [Kit, Kit];
 const DEFAULT_KITS: Kits = [HOME_KIT, AWAY_KIT];
 
-/** Đồng phục hai đội thật sự mặc trên sân: đội khách đổi sang bộ khác hẳn nếu màu áo dễ lẫn với đội nhà. */
-export const getWornKits = ([home, away]: Kits): Kits => [home, getContrastingKit(away, home)];
+/**
+ * Đồng phục hai đội thật sự mặc trên sân: đội 1 đổi sang bộ khác hẳn nếu màu áo dễ lẫn với đội 0. Chỉ tính
+ * từ số đội chứ không từ việc máy này là đội nào, nên đấu qua mạng thì hai máy cho ra đúng một kết quả:
+ * ai cũng thấy mỗi đội mặc cùng một màu áo.
+ */
+export const getWornKits = ([first, second]: Kits): Kits => [first, getContrastingKit(second, first)];
 
-/** Danh sách ngoại hình theo đúng thứ tự `world.athletes`: đội nhà rồi đội khách, `kits` là đồng phục đang mặc. */
+/** Danh sách ngoại hình theo đúng thứ tự `world.athletes`: đội 0 rồi đội 1, `kits` là đồng phục đang mặc. */
 function getIdentities(lineups: readonly [readonly Member[], readonly Member[]], kits: Kits): Identity[] {
   return lineups.flatMap((lineup, team) => lineup.map(({ look, number }) => ({ look, number, kit: kits[team] })));
 }
@@ -57,15 +62,22 @@ export type GraphicsSettings = { quality: VfxQuality; shake: boolean; motionTrai
 
 export type MatchHud = {
   phase: Phase;
+  /** Đội của máy này. Tỉ số, màu áo và mọi số đội bên dưới xếp theo số đội, không theo đội này. */
+  home: TeamId;
   score: Score;
-  /** Màu áo hai đội đang mặc trên sân, đội nhà trước. */
+  /** Màu áo hai đội đang mặc trên sân, theo số đội. */
   jerseys: readonly [string, string];
   /** Đội chỉ còn một điểm là thắng trận. */
   matchPoint: TeamId | null;
   /** Kết quả pha bóng vừa xong. */
-  lastPoint: { winner: TeamId; reason: PointReason; scorer: number | null; isSetOver: boolean } | null;
+  /** `scorer` là số áo người ghi điểm; `culprit` là người mắc lỗi làm đội mình mất điểm, null khi không quy được cho ai. */
+  lastPoint: { winner: TeamId; reason: PointReason; scorer: number | null; culprit: { number: number; name: string; isYou: boolean } | null; isSetOver: boolean } | null;
   server: { team: TeamId; number: number };
   serveRemaining: number | null;
+  /** Vệt bóng của pha vừa xong, theo hệ trục của sân; có từ lúc bóng chạm sàn tới lượt phát sau. */
+  ballMark: BallMark | null;
+  /** Trục sân mà camera đang nhìn dọc theo, để khung soi vệt bóng xoay cùng chiều với hình trên sân. */
+  markFacing: MarkFacing;
   human: {
     isServer: boolean;
     /** Đồng đội đang nhường bóng này cho người chơi. */
@@ -83,6 +95,13 @@ export function createMatch(container: HTMLElement, { fontFamily, start }: { fon
   /** Đứng hình chờ đối thủ nối lại. Tách khỏi tạm dừng để phím tạm dừng không gỡ được. */
   let isHeld = false;
   let [isDemo, canPause, pendingTime, isDirty, framesDrawn] = [false, false, 0, true, 0];
+  /**
+   * Đội mà máy này đứng về phía họ để nhìn. Sân, bóng và số đội thì chung cho mọi máy; chỉ camera là theo đội này.
+   * Đấu qua mạng là đội không ở xa, còn lại là đội 0.
+   */
+  let home: TeamId = 0;
+  /** Camera đang đặt về phía đội nào, để biết lúc phải nhảy sang phía bên kia sân. */
+  let cameraSide: TeamId = 0;
   /**
    * Người của đội nhà đang được camera theo sát từ phía trước, và phần bề ngang màn hình (0–1) bị bảng
    * thiết lập che ở mép trái; null là theo góc nhìn đang chọn.
@@ -121,8 +140,8 @@ export function createMatch(container: HTMLElement, { fontFamily, start }: { fon
   const targetGuide = createTargetGuide();
   const marker = createPlayerMarker();
   const nameTags = createNameTags(container);
-  /** Tên và khớp đầu của những đồng đội đang có nhãn, dùng lại qua từng khung hình. */
-  const [tagNames, tagHeads]: [string[], Vector3[]] = [[], []];
+  /** Tên, khớp đầu và màu áo của những người đang có nhãn, dùng lại qua từng khung hình. */
+  const [tagNames, tagHeads, tagColors]: [string[], Vector3[], string[]] = [[], [], []];
   stage.scene.add(ball.mesh, effects.group, targetGuide.group, marker.mesh, vfx.group);
 
   let feedback: Feedback | null = null;
@@ -142,13 +161,14 @@ export function createMatch(container: HTMLElement, { fontFamily, start }: { fon
     effects.clear();
     vfx.clear();
     world = new MatchWorld({ ...options, netHeight: NET_HEIGHTS[options.netHeight] });
+    home = world.remote === null ? 0 : getOpponent(world.remote);
     stage.arena.setNetHeight(options.netHeight);
     isDemo = options.isDemo ?? false;
     // Trận máy đấu sau bảng xếp đội chỉ là hình nền: vẽ thưa lại cho máy mát.
     stage.setBackdrop(isDemo);
     featured = null;
     // Trận qua mạng không được tạm dừng một mình.
-    canPause = !isDemo && options.remote === undefined;
+    canPause = !isDemo && world.remote === null;
     isHeld = false;
     changeView({ isPaused: false });
     // Trận mới thì dựng lại cả dàn: hình cũ còn giữ tư thế và đà của trận trước.
@@ -202,7 +222,8 @@ export function createMatch(container: HTMLElement, { fontFamily, start }: { fon
     setCamera(ids[(ids.indexOf(view.camera) + 1) % ids.length]);
   };
   const controls = createControls(container, stage, {
-    getControl: () => world.human?.control ?? null,
+    // `input` nhận điểm ngắm và hướng theo hệ trục sân, đúng thứ chuột và bàn phím đo được từ camera.
+    getControl: () => world.human?.input ?? null,
     isPaused: isStopped,
     // Hết trận thì trả phím Tab và các phím khác cho trình duyệt, để tới được nút trên bảng kết quả.
     canPlay: () => world.phase !== "finished",
@@ -226,19 +247,27 @@ export function createMatch(container: HTMLElement, { fontFamily, start }: { fon
   const isCalled = () => world.phase === "rally" && world.bots.some(({ calledHuman }) => calledHuman !== null && calledHuman === world.human);
   let hud: MatchHud;
   let hudAt = 0;
+  const gaze = new Vector3();
   const publishHud = () => {
     const { phase, scoreboard, lastPoint, server, serveRemaining, human } = world;
     const { points, sets, history, rotations, ...score } = scoreboard.score;
     hud = {
       phase,
+      home,
       jerseys,
       score: { ...score, points: [...points], sets: [...sets], history: history.map((set) => [...set]), rotations: [...rotations] },
       matchPoint: scoreboard.matchPoint,
       lastPoint: lastPoint && {
         winner: lastPoint.winner, reason: lastPoint.reason, isSetOver: lastPoint.result.isSetOver, scorer: lastPoint.scorer?.member.number ?? null,
+        culprit: lastPoint.culprit && {
+          number: lastPoint.culprit.member.number, isYou: lastPoint.culprit === human,
+          name: getCallName(lastPoint.culprit.member, lastPoint.culprit.team === world.remote),
+        },
       },
       server: { team: server.team, number: server.member.number },
       serveRemaining,
+      ballMark: world.ballMark,
+      markFacing: getMarkFacing(stage.camera.getWorldDirection(gaze)),
       human: human && {
         isServer: server === human,
         isCalled: isCalled(),
@@ -250,9 +279,11 @@ export function createMatch(container: HTMLElement, { fontFamily, start }: { fon
   };
 
   // ───── Vòng lặp ─────
-  const getFocus = () => (featured === null ? world.human : world.teams[0].at(featured.order))?.motion.placement ?? { x: 0, z: 0 };
+  /** Chỗ người đang được bám theo, trong hệ trục của đội nhà. */
+  const getFocus = () => (featured === null ? world.human : world.teams[home].at(featured.order))?.motion.placement ?? { x: 0, z: 0 };
+  /** Góc máy tính trong hệ trục của đội nhà rồi mới đổi sang hệ trục sân, nên đội nào cũng nhìn sân từ phía mình. */
   const getShot = (spot: { x: number; z: number }) =>
-    featured === null ? getCameraShot(view.camera, spot) : getPortraitShot(spot, { aspect: stage.camera.aspect, inset: featured.inset });
+    turnShot(featured === null ? getCameraShot(view.camera, spot) : getPortraitShot(spot, { aspect: stage.camera.aspect, inset: featured.inset }), home);
   const focus = { x: 0, z: 0 };
   /** Góc máy đang áp dụng. Mỗi khung hình camera chỉ dời đúng phần chênh lệch với góc máy mới, nên góc người dùng đang xoay được giữ. */
   let shot = getShot(focus);
@@ -260,7 +291,10 @@ export function createMatch(container: HTMLElement, { fontFamily, start }: { fon
   function aim() {
     Object.assign(focus, getFocus());
     shot = getShot(focus);
-    stage.moveTo(shot);
+    // Sang phía bên kia sân thì nhảy thẳng tới: lướt theo đường thẳng sẽ đi ngang qua đỉnh lưới và lộn ngược hình.
+    if (home === cameraSide) stage.moveTo(shot);
+    else stage.jumpTo(shot);
+    cameraSide = home;
   }
   const followFocus = (delta: number) => {
     const { x, z } = getFocus();
@@ -322,21 +356,23 @@ export function createMatch(container: HTMLElement, { fontFamily, start }: { fon
     world.setBodies([getColliders(0), getColliders(1)]);
     ball.update(world.ball, pendingTime / FIXED_STEP, carrier && { view: views[world.athletes.indexOf(carrier)], by: world.getGrip(carrier) }, delta);
     effects.showLanding(world.visibleLanding);
+    effects.showMark(world.ballMark, world.now, stage.camera.position);
     if (framesDrawn === 0) effects.warmUp();
     else if (framesDrawn === 1) effects.endWarmUp();
     framesDrawn++;
-    targetGuide.show(human && (phase === "serving" || phase === "rally") ? human.control.getTarget() : null, stage.camera, realDelta);
+    targetGuide.show(human && (phase === "serving" || phase === "rally") ? human.getCourtTarget() : null, stage.camera, realDelta);
     marker.show(human && human.courtPlacement, isCalled(), world.time);
-    // Tên trên đầu đồng đội. Người đang được điều khiển đã có vòng dưới chân, còn trận chạy sau màn hình thiết lập thì không cần.
-    tagNames.length = tagHeads.length = 0;
-    if (human && !isDemo) {
-      for (const mate of world.teams[human.team]) {
-        if (mate === human) continue;
-        tagNames.push(getDisplayName(mate.member));
-        tagHeads.push(views[world.athletes.indexOf(mate)].bones.head);
-      }
+    // Tên trên đầu mọi người của cả hai đội. Người đang được điều khiển đã có vòng dưới chân, còn trận chạy sau màn hình thiết lập thì không cần.
+    tagNames.length = tagHeads.length = tagColors.length = 0;
+    if (!isDemo) {
+      world.athletes.forEach((athlete, i) => {
+        if (athlete === human) return;
+        tagNames.push(getCallName(athlete.member, athlete.team === world.remote));
+        tagHeads.push(views[i].bones.head);
+        tagColors.push(jerseys[athlete.team]);
+      });
     }
-    nameTags.show(tagNames, tagHeads, stage.camera);
+    nameTags.show(tagNames, tagHeads, stage.camera, tagColors);
     stage.arena.setNetDent(world.ball.netDent);
     updateVfx(delta, realDelta);
 

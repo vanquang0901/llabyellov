@@ -21,6 +21,13 @@ export type Member = Profile & { role: CourtRole; isHuman: boolean; look: Look; 
 export const getDisplayName = ({ isHuman, name, number }: Pick<Member, "isHuman" | "name" | "number">) =>
   isHuman ? "Bạn" : name || `Số ${number}`;
 
+/**
+ * Tên gọi một người không phải nhân vật mình đang điều khiển: nhãn trên đầu và lời báo ai mắc lỗi.
+ * Người chơi ở máy bên kia chưa có tên nên gọi là "Đối thủ"; máy thì gọi theo tên, chưa có tên thì theo số áo.
+ */
+export const getCallName = ({ isHuman, name, number }: Pick<Member, "isHuman" | "name" | "number">, isRemote: boolean) =>
+  isHuman && isRemote ? "Đối thủ" : name || `Số ${number}`;
+
 /** Vai trò theo thứ tự phát bóng. Đội sáu người xếp các cặp cùng vai đối diện nhau để hàng trước luôn đủ người. */
 const ROTATIONS: Record<TeamSize, readonly CourtRole[]> = {
   2: ["setter", "outside"],

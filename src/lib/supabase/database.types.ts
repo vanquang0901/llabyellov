@@ -5,13 +5,122 @@ export type Database = {
   
   "public": {
           Tables: {
-            [_ in never]: never
+            match_results: {
+              Row: {
+                aces: number
+                blocks: number
+                bot_level: string | null
+                created_at: string
+                faults: number
+                format: string
+                id: string
+                is_win: boolean
+                kills: number
+                match_id: string
+                mode: string
+                perfects: number
+                sets: Json
+                team_size: number
+                touches: number
+                user_id: string
+                xp: number
+              }
+              Insert: {
+                aces: number
+                blocks: number
+                bot_level?: string | null
+                created_at?: string
+                faults: number
+                format: string
+                id?: string
+                is_win: boolean
+                kills: number
+                match_id: string
+                mode: string
+                perfects: number
+                sets: Json
+                team_size: number
+                touches: number
+                user_id: string
+                xp: number
+              }
+              Update: {
+                aces?: number
+                blocks?: number
+                bot_level?: string | null
+                created_at?: string
+                faults?: number
+                format?: string
+                id?: string
+                is_win?: boolean
+                kills?: number
+                match_id?: string
+                mode?: string
+                perfects?: number
+                sets?: Json
+                team_size?: number
+                touches?: number
+                user_id?: string
+                xp?: number
+              }
+              Relationships: [
+                {
+                  foreignKeyName: "match_results_user_id_fkey"
+                  columns: ["user_id"]
+                  isOneToOne: false
+                  referencedRelation: "profiles"
+                  referencedColumns: ["id"]
+                },
+              ]
+            }
+            profiles: {
+              Row: {
+                created_at: string
+                display_name: string
+                id: string
+                matches_played: number
+                matches_won: number
+                updated_at: string
+                xp: number
+              }
+              Insert: {
+                created_at?: string
+                display_name: string
+                id: string
+                matches_played?: number
+                matches_won?: number
+                updated_at?: string
+                xp?: number
+              }
+              Update: {
+                created_at?: string
+                display_name?: string
+                id?: string
+                matches_played?: number
+                matches_won?: number
+                updated_at?: string
+                xp?: number
+              }
+              Relationships: []
+            }
           }
           Views: {
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            clean_display_name: { Args: { p_name: string }; Returns: string }
+            record_match: {
+              Args: {
+                p_bot_level: string | null
+                p_format: string
+                p_match_id: string
+                p_mode: string
+                p_sets: Json
+                p_stats: Json
+                p_team_size: number
+              }
+              Returns: Json
+            }
           }
           Enums: {
             [_ in never]: never

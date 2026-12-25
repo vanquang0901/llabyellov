@@ -8,9 +8,11 @@ import { getClip } from "@/features/player/clips";
 import { getContactPoint } from "@/features/player/solve-pose";
 import type { FeedbackEvent, HitEvent } from "@/features/vfx/events";
 import { ActorMotion, type Segment } from "@/features/gameplay/actor-motion";
+import { readBallMark, type BallMark } from "@/features/gameplay/ball-mark";
 import { getSolver, getTouchPoint } from "@/features/gameplay/clip-library";
 import { LANDING_HINT_SECONDS, type BallHit, type Court, type Duty } from "@/features/gameplay/court";
 import type { Stick } from "@/features/gameplay/input/controllable";
+import { Coach } from "./coach";
 import type { ExperimentId } from "./experiment-list";
 import { LAUNCHES } from "./experiments";
 import type { FeedId } from "./feeds";
@@ -52,6 +54,8 @@ export class PlaygroundWorld implements Court {
   /** Người chơi, các đồng đội rồi tới đối thủ; thứ tự này dùng chung với phần hiển thị. */
   readonly actors = [this.player, ...this.partners, this.rival];
   readonly control = new PlayerControl(this, this.player);
+  /** Người hướng dẫn của tab Tập: giao bóng liên tục cho một đòn và chấm từng lần. */
+  readonly coach = new Coach(this);
   time = 0;
   netHeight = 2.43;
   /** Vai đang tập, quyết định luật cho phép những đòn nào; null là chơi tự do. */
@@ -68,6 +72,8 @@ export class PlaygroundWorld implements Court {
   bounceHeight = 0;
   /** Lần chạm sàn đầu tiên gần nhất. */
   landedAt = -Infinity;
+  /** Vệt bóng của quả vừa rơi, giữ trên sàn tới khi có cú đánh hay quả bóng mới. */
+  ballMark: BallMark | null = null;
   /** Tăng mỗi khi bóng bắt đầu một đường bay mới. */
   flight = 0;
   /** Bóng đã chạm sàn trong lượt này. Chân người đụng vào cũng không làm nó sống lại. */
@@ -150,6 +156,7 @@ export class PlaygroundWorld implements Court {
   }
 
   reset() {
+    this.coach.stop();
     this.clear();
     this.control.stamina.reset();
     this.player.moveTo({ x: 6, z: 0, yaw: FACING_NET });
@@ -159,6 +166,7 @@ export class PlaygroundWorld implements Court {
   }
 
   private clear() {
+    this.ballMark = null;
     this.events = [];
     this.deflection = null;
     this.isBallOut = false;
@@ -186,6 +194,7 @@ export class PlaygroundWorld implements Court {
   tick() {
     while (this.events.length > 0 && this.events[0].tick <= this.ticks) this.events.shift()?.run();
     this.time = this.now;
+    this.coach.tick();
     this.control.tick(this.time);
     this.player.update(this.time, FIXED_STEP);
     if (this.isRivalShown) this.rival.update(this.time, FIXED_STEP);
@@ -217,6 +226,8 @@ export class PlaygroundWorld implements Court {
   /** Đưa nhân vật tới vị trí thử rồi diễn động tác, bóng được giao đúng lúc. */
   perform(id: string) {
     const def = getClip(id);
+    // Đang tập mà xem mẫu thì bài tập chỉ tạm ngưng, số liệu còn nguyên.
+    this.coach.pause();
     this.clear();
     this.isDrill = true;
     this.action = def;
@@ -289,6 +300,7 @@ export class PlaygroundWorld implements Court {
 
   private launch(launch: Parameters<BallSimulation["launch"]>[0]) {
     this.ball.launch(launch);
+    this.ballMark = null;
     this.isBallDead = false;
     this.isBallOut = false;
     this.flight++;
@@ -323,6 +335,8 @@ export class PlaygroundWorld implements Court {
     const isOverNet = crossing !== undefined && crossing.y > this.netHeight;
     const isOnTarget = isOverNet && this.landing !== null && this.landing.inBounds && this.landing.point.x < 0;
     this.praise(this.referee.judgeHit(hit, actor !== this.rival, { isOverNet, isOnTarget }));
+    // Tay người chơi vừa báo nhịp của đúng cú chạm này, kèm tên đòn đã dùng.
+    if (actor === this.player && !this.isDrill) this.coach.noticeHit(this.control.timing?.label ?? "", grade, isOverNet);
   }
 
   private catchBall(actor: ActorMotion, by: ContactBy) {
@@ -360,7 +374,12 @@ export class PlaygroundWorld implements Court {
     const isLanding = surface === "floor" && !this.isBallDead;
     const inBounds = contact.inBounds && !this.isBallOut;
     if (surface === "floor") {
-      if (isLanding) this.landedAt = this.now;
+      if (isLanding) {
+        this.landedAt = this.now;
+        this.ballMark = readBallMark(point, this.now);
+        // Bóng chạm sàn là hết một pha, như trong trận có đội ghi điểm: thể lực đầy lại.
+        this.control.stamina.reset();
+      }
       this.isBallDead = true;
       this.deflection = null;
       this.landing = null;
@@ -375,6 +394,7 @@ export class PlaygroundWorld implements Court {
     this.praise(this.referee.judgeContact({ surface, point, speed, inBounds, isLanding }));
     // Khi bóng lăn hoặc nảy lắt nhắt thì không ghi đè lần chạm đáng chú ý.
     if (surface !== "floor" || isLanding || speed > 1) this.notify({ by: surface, point, speed, inBounds, isLanding });
+    if (isLanding) this.coach.noticeLanding(point, inBounds === true);
   }
 
   /** Điểm giữ bóng tính từ clip; phần hiển thị sẽ bám theo xương thật. */
@@ -463,8 +483,32 @@ export class PlaygroundWorld implements Court {
     return true;
   }
 
-  /** Đưa bóng vào cuộc: đối thủ đánh sang, đồng đội chuyền, hoặc trao tận tay để phát. */
+  /** Người chơi tự gọi bóng: đối thủ đánh sang, đồng đội chuyền, hoặc trao tận tay để phát. Bài đang tập thì dừng. */
   feed(id: FeedId) {
+    this.coach.stop();
+    this.deliver(id);
+  }
+
+  // ───── Tập từng đòn ─────
+
+  startExercise(id: string) {
+    this.coach.start(id);
+  }
+
+  stopExercise() {
+    this.coach.stop();
+  }
+
+  /** Bỏ quả đang dở, giao ngay quả kế tiếp của bài đang tập. */
+  nextBall() {
+    this.coach.next();
+  }
+
+  /**
+   * Đưa bóng vào cuộc. `onPath` nhận đường bóng sẽ bay tới người chơi (tính trước khi người giao bóng chạm bóng),
+   * để người hướng dẫn kịp đặt người chơi vào đúng tầm tay.
+   */
+  deliver(id: FeedId, onPath?: (path: Vector3[]) => void) {
     const { player } = this;
     this.takeControl();
     // Đang cầm hoặc đang tung bóng thì bỏ cú phát đó đi.
@@ -476,6 +520,7 @@ export class PlaygroundWorld implements Court {
     this.events = [];
     this.carry = null;
     this.landing = null;
+    this.ballMark = null;
     this.deflection = null;
     this.isPickingUp = false;
     this.partnerCount = 0;
@@ -491,6 +536,8 @@ export class PlaygroundWorld implements Court {
     }
     const { def, station, isRival } = planDelivery(id, player.placement, this.feedCount++);
     const plan = planAction(def, station, true, isRival);
+    const [shot, from] = [plan.ball?.contact?.shot, plan.ball?.flights.at(-1)?.to];
+    if (onPath && shot && from) onPath(this.preview(from, shot).path);
     const actor = isRival ? this.rival : this.partners[0];
     if (isRival) this.isRivalShown = true;
     else this.partnerCount = 1;
@@ -506,6 +553,7 @@ export class PlaygroundWorld implements Court {
   // ───── Thử bóng ─────
 
   runExperiment(id: ExperimentId) {
+    this.coach.stop();
     this.clear();
     this.player.moveTo({ x: 6.4, z: -3.4, yaw: FACING_NET });
     this.launch(LAUNCHES[id](this.config, this.netHeight));

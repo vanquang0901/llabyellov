@@ -2,6 +2,7 @@ import { Box3, Frustum, Matrix4, Texture, Vector3, type DirectionalLight, type I
 import { beforeAll, describe, expect, it } from "vitest";
 import { FULL_SHADOW_SIZE, SHADOW_VOLUME } from "./assets/arena-lighting";
 import { createArena } from "./create-arena";
+import { FLOOR } from "./dimensions";
 import { stubCanvas } from "./test-canvas";
 
 beforeAll(stubCanvas);
@@ -29,17 +30,17 @@ const find = <T extends Object3D = Mesh>(root: Object3D, name: string) => root.g
 
 /**
  * Số đo của nhà thi đấu trước khi gộp lưới (40 lệnh vẽ, 21 vật đổ bóng). Gộp chỉ được giảm số lệnh vẽ:
- * số tam giác và khối bao của từng nhóm phải y nguyên.
+ * số tam giác và khối bao của từng nhóm phải y nguyên. Số đo ứng với sàn 27 × 18 m (vùng tự do 4,5 m).
  */
 const BEFORE_MERGING: Record<string, { triangles: number; min: number[]; max: number[] }> = {
-  Arena_Structure: { triangles: 6930, min: [-20.75, -0.3, -16.31], max: [20.75, 12, 16.31] },
-  Volleyball_Court: { triangles: 66, min: [-12, 0, -7.5], max: [12, 0.008, 7.5] },
-  Concrete_Bleachers: { triangles: 2904, min: [-20.75, 0, -16.25], max: [20.75, 4.58, 16.25] },
+  Arena_Structure: { triangles: 7026, min: [-22.25, -0.3, -17.81], max: [22.25, 12, 17.81] },
+  Volleyball_Court: { triangles: 66, min: [-13.5, 0, -9], max: [13.5, 0.008, 9] },
+  Concrete_Bleachers: { triangles: 2904, min: [-22.25, 0, -17.75], max: [22.25, 4.58, 17.75] },
   Net_System: { triangles: 7432, min: [-0.17, 0, -5.42], max: [0.17, 3.23, 5.42] },
   Referee_Stand: { triangles: 3356, min: [-0.519, 0.01, 5.89], max: [0.639, 2.797, 6.85] },
-  Scoreboard: { triangles: 14, min: [-20.4, 5.07, -3.58], max: [-20.19, 9.03, 3.58] },
+  Scoreboard: { triangles: 14, min: [-21.9, 5.07, -3.58], max: [-21.69, 9.03, 3.58] },
   Arena_Lighting: { triangles: 7392, min: [-17.01, 9.24, -11.778], max: [17.01, 9.9, 11.778] },
-  Arena_Props: { triangles: 2076, min: [-20.69, 0, -16.19], max: [20.69, 9.025, 16.19] },
+  Arena_Props: { triangles: 2172, min: [-22.19, 0, -17.69], max: [22.19, 9.025, 17.69] },
 };
 const DRAWS = { Arena_Structure: 8, Volleyball_Court: 3, Concrete_Bleachers: 1, Net_System: 5, Referee_Stand: 1, Scoreboard: 2, Arena_Lighting: 3, Arena_Props: 8 };
 
@@ -54,7 +55,7 @@ describe("lưới của nhà thi đấu sau khi gộp", () => {
       box.min.toArray().forEach((value, axis) => expect(value, `${group.name} min ${axis}`).toBeCloseTo(min[axis], 2));
       box.max.toArray().forEach((value, axis) => expect(value, `${group.name} max ${axis}`).toBeCloseTo(max[axis], 2));
     }
-    expect(sum(getMeshes(root).map(countTriangles))).toBe(30_170);
+    expect(sum(getMeshes(root).map(countTriangles))).toBe(30_362);
   });
 
   it("31 lệnh vẽ thay vì 40, 11 vật đổ bóng thay vì 21", () => {
@@ -65,7 +66,7 @@ describe("lưới của nhà thi đấu sau khi gộp", () => {
     expect(casters.map(({ name }) => name).sort()).toEqual(
       ["Antenna_Red", "Barriers_x-1", "Barriers_x1", "Barriers_z-1", "Barriers_z1", "Bleachers", "Net_Bands", "Net_Cables", "Net_Posts", "Officials_Table", "Stand"].sort(),
     );
-    expect(sum(casters.map(countTriangles))).toBe(12_792);
+    expect(sum(casters.map(countTriangles))).toBe(12_888);
   });
 
   it("không dùng thêm vật liệu nào: mỗi lưới vẽ bằng một vật liệu dùng chung của nhà thi đấu", () => {
@@ -105,18 +106,19 @@ describe("bóng đổ của đèn chính", () => {
     const key = find<DirectionalLight>(root, "Key_Light");
     const frustum = getFrustum(key);
     const { halfLength, halfWidth, height } = SHADOW_VOLUME;
-    expect(halfLength).toBeGreaterThanOrEqual(12);
-    expect(halfWidth).toBeGreaterThanOrEqual(7.5);
+    expect(halfLength).toBeGreaterThanOrEqual(FLOOR.length / 2);
+    expect(halfWidth).toBeGreaterThanOrEqual(FLOOR.width / 2);
     for (const x of [-halfLength, 0, halfLength]) {
       for (const y of [0, height]) {
         for (const z of [-halfWidth, 0, halfWidth]) expect(frustum.containsPoint(new Vector3(x, y, z)), `${x},${y},${z}`).toBe(true);
       }
     }
     // Khối chiếu cũ (30 × 23 m, xoay chéo 40°) bỏ sót hai góc sàn này.
-    for (const [x, z] of [[12, -7.5], [-12, 7.5]]) expect(frustum.containsPoint(new Vector3(x, 0, z))).toBe(true);
-    // Vừa khít: không phí texel cho khán đài phía sau.
+    const [cornerX, cornerZ] = [FLOOR.length / 2, FLOOR.width / 2];
+    for (const [x, z] of [[cornerX, -cornerZ], [-cornerX, cornerZ]]) expect(frustum.containsPoint(new Vector3(x, 0, z))).toBe(true);
+    // Vừa khít: không phí texel cho khán đài phía sau. Phần dôi ra chỉ là mép nhoè và bề cao của khối khi đèn chiếu xiên.
     const { left, right, top, bottom } = key.shadow.camera;
-    expect((right - left) * (top - bottom)).toBeLessThan(30 * 23 * 0.75);
+    expect((right - left) * (top - bottom)).toBeLessThan(halfLength * 2 * halfWidth * 2 * 1.2);
     expect(frustum.containsPoint(new Vector3(halfLength + 3, 0, 0))).toBe(false);
   });
 
@@ -162,16 +164,16 @@ describe("bóng đổ của đèn chính", () => {
     const key = find<DirectionalLight>(arena.root, "Key_Light");
     expect(arena.shadow).toBe(key.shadow);
     expect(key.castShadow).toBe(true);
-    expect(key.shadow.mapSize.toArray()).toEqual([FULL_SHADOW_SIZE, 1456]);
+    expect(key.shadow.mapSize.toArray()).toEqual([FULL_SHADOW_SIZE, 1536]);
     expect(key.shadow.radius).toBe(5);
-    // Texel vuông: tỉ lệ của map khớp tỉ lệ của khối chiếu, và mỗi texel chừng 1,3 cm thay vì 1,46 cm như trước.
+    // Texel vuông: tỉ lệ của map khớp tỉ lệ của khối chiếu, và mỗi texel chừng 1,42 cm, vẫn mịn hơn 1,46 cm của khối chiếu chéo cũ.
     const { left, right, top, bottom } = key.shadow.camera;
-    expect((right - left) / FULL_SHADOW_SIZE).toBeCloseTo((top - bottom) / 1456, 3);
+    expect((right - left) / FULL_SHADOW_SIZE).toBeCloseTo((top - bottom) / 1536, 3);
     expect((right - left) / FULL_SHADOW_SIZE).toBeLessThan(0.0146);
 
     arena.setShadowMapSize(1024);
     // Chiều ngắn làm tròn lên bội của 16.
-    expect(key.shadow.mapSize.toArray()).toEqual([1024, 736]);
+    expect(key.shadow.mapSize.toArray()).toEqual([1024, 768]);
     expect(key.shadow.radius).toBe(2.5);
     expect(key.shadow.needsUpdate).toBe(true);
 
@@ -179,7 +181,7 @@ describe("bóng đổ của đèn chính", () => {
     expect(key.castShadow).toBe(false);
     arena.setShadowMapSize(FULL_SHADOW_SIZE);
     expect(key.castShadow).toBe(true);
-    expect(key.shadow.mapSize.toArray()).toEqual([FULL_SHADOW_SIZE, 1456]);
+    expect(key.shadow.mapSize.toArray()).toEqual([FULL_SHADOW_SIZE, 1536]);
     expect(key.shadow.radius).toBe(5);
   });
 

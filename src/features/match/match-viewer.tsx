@@ -6,6 +6,10 @@ import { useScene } from "@/features/arena/use-scene";
 import { MuteButton } from "@/features/gameplay/hud/mute-button";
 import { useCharacter } from "@/features/player/character-store";
 import { AWAY_KIT, HOME_KIT } from "@/features/player/look";
+import { recordMatch, useAccount } from "@/features/progress/account";
+import { AccountStrip } from "@/features/progress/account-strip";
+import type { Reward } from "@/features/progress/match-reward";
+import { getMatchXp, toSetScores, type MatchReport } from "@/features/progress/match-xp";
 import { seededRandom } from "@/lib/random";
 import { CAMERA_MODES, getPanelInset, type CameraModeId } from "./camera-modes";
 import type { Kits, Match, MatchStart, MatchView } from "./create-match";
@@ -18,6 +22,7 @@ import { DEFAULT_SETTINGS, TEAM_NAMES, type MatchSettings } from "./match-settin
 import { MatchSetup, type SetupSection } from "./match-setup";
 import type { Begin, Room } from "./net/room";
 import { OnlineLobby } from "./online-lobby";
+import { getOpponent } from "./sides";
 import { useRoom } from "./use-room";
 
 const TOOL_BUTTON = "rounded-md px-3 py-1.5 whitespace-nowrap outline-offset-2 hover:bg-white/15 focus-visible:outline-2";
@@ -26,6 +31,13 @@ const SERVE_SECONDS = 8;
 /** Đường dẫn mời có dạng /match?room=MÃ. */
 const getInvitedCode = () => new URLSearchParams(window.location.search).get("room")?.toUpperCase() ?? "";
 const getSeed = () => Math.floor(Math.random() * 2 ** 31);
+/**
+ * Trận xong được chừng này mới ghi điểm kinh nghiệm: đấu qua mạng, tỉ số còn có thể được khớp lại với chủ phòng
+ * ngay sau điểm cuối và trận chạy tiếp.
+ */
+const SETTLE_MS = 2500;
+/** Phần của bản ghi trận đã biết từ lúc bắt đầu. */
+type Ranked = Pick<MatchReport, "id" | "mode" | "level" | "format" | "size">;
 
 type Lineups = readonly [Member[], Member[]];
 /** Trận máy đấu máy chạy phía sau màn hình thiết lập, với đúng đội hình đang chọn: người chơi cũng do máy đánh thay. */
@@ -43,6 +55,10 @@ export function MatchViewer() {
   /** Bảng điều khiển mở trong lúc đấu qua mạng, vì trận đó không tạm dừng được. */
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [chosenSection, setSection] = useState<SetupSection>("match");
+  const { account, refresh: refreshAccount } = useAccount();
+  /** Trận đang đấu nếu nó được tính điểm kinh nghiệm: có người chơi và không phải trận đấu thử phía sau bảng thiết lập. */
+  const ranked = useRef<Ranked | null>(null);
+  const [reward, setReward] = useState<Reward | null>(null);
 
   const { mode, size, role, attributes, format } = settings;
   // Chỉ xem máy đấu thì không có người chơi để chỉnh.
@@ -97,8 +113,34 @@ export function MatchViewer() {
     scene.feature(featured < 0 ? null : featured, inset ?? 0);
   }, [scene, screen, demo, kits, featured, inset]);
 
+  /** Gửi trận vừa xong lên máy chủ để nhận điểm kinh nghiệm. Gửi lại cùng một trận thì chỉ được cộng một lần. */
+  const claimReward = async () => {
+    const current = ranked.current;
+    if (!scene || !current) return;
+    const { score } = scene.world.scoreboard;
+    if (score.winner === null) return;
+    const stats = { ...scene.world.stats };
+    const report: MatchReport = { ...current, sets: toSetScores(score.history, scene.getHud().home), stats };
+    setReward({ id: report.id, breakdown: getMatchXp(report), level: report.level, stats, outcome: "saving" });
+    const outcome = await recordMatch(report);
+    // Người chơi có thể đã sang trận khác trong lúc chờ máy chủ.
+    if (ranked.current?.id !== report.id) return;
+    setReward((shown) => (shown?.id === report.id ? { ...shown, outcome } : shown));
+    if (outcome.status === "saved") refreshAccount();
+  };
+  const claimRef = useRef(claimReward);
+  useEffect(() => {
+    claimRef.current = claimReward;
+  });
+  useEffect(() => {
+    if (screen !== "finished") return;
+    const timer = window.setTimeout(() => void claimRef.current(), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [screen]);
+
   const enter = (camera: CameraModeId) => {
     scene?.setCamera(camera);
+    setReward(null);
     setScreen("playing");
     setIsMenuOpen(false);
     containerRef.current?.focus({ preventScroll: true });
@@ -106,13 +148,15 @@ export function MatchViewer() {
   const { state: roomState, open, close, requestRematch } = useRoom({
     // Khách theo sĩ số của chủ phòng, nên vai đã chọn có thể không có trong đội hình đó.
     getSquad: (rules) => ({ lineup: buildLineup(rules.size, seededRandom(seed), { number, role, attributes, look }), kit }),
-    // Mỗi máy thấy đội mình trong đồng phục mình chọn; đội kia trùng màu thì máy này tự đổi cho họ bộ khác.
-    onBegin(room: Room, { rules, lineups, kits, firstServer }: Begin) {
+    // Hai máy dựng cùng một trận: chủ phòng là đội 0, khách là đội 1, nên bóng, người và màu áo ở cùng một chỗ
+    // trên cả hai màn hình. Chủ phòng mặc bộ mình chọn; khách trùng hoặc gần màu thì cả hai máy đổi cho khách bộ khác.
+    onBegin(room: Room, { rules, team, lineups, kits, firstServer }: Begin) {
       if (!scene) return;
+      ranked.current = { id: crypto.randomUUID(), mode: "online", level: null, format: rules.format, size: rules.size };
       setSettings((current) => ({ ...current, ...rules }));
       scene.start({
         format: FORMATS[rules.format], lineups, kits, seed: getSeed(), netHeight: rules.netHeight,
-        levels: [rules.level, rules.level], firstServer, serveSeconds: SERVE_SECONDS, remote: 1,
+        levels: [rules.level, rules.level], firstServer, serveSeconds: SERVE_SECONDS, remote: getOpponent(team),
       });
       room.attach(scene.connect(room));
       enter("baseline");
@@ -130,6 +174,7 @@ export function MatchViewer() {
     if (!scene) return;
     // Bỏ tin báo của lần vào phòng không thành, kẻo trận với máy bị coi là đối thủ đã rời.
     close();
+    ranked.current = mode === "solo" ? { id: crypto.randomUUID(), mode, level: settings.level, format, size } : null;
     scene.start({
       format: FORMATS[format], lineups, kits, seed: getSeed(), netHeight: settings.netHeight,
       levels: [mode === "watch" ? settings.homeLevel : settings.level, settings.level],
@@ -140,6 +185,8 @@ export function MatchViewer() {
 
   const leave = () => {
     if (!scene) return;
+    ranked.current = null;
+    setReward(null);
     close();
     scene.start(demo);
     scene.setCamera("broadcast");
@@ -171,6 +218,7 @@ export function MatchViewer() {
               onShuffle={() => setSeed(getSeed())}
               onStart={play}
               isLocked={roomState !== null && roomState.phase !== "closed"}
+              account={<AccountStrip account={account} />}
               lobby={
                 <OnlineLobby
                   room={roomState}
@@ -223,6 +271,8 @@ export function MatchViewer() {
                 rematch={mode !== "online" ? "ready" : roomState?.phase !== "playing" ? "gone" : roomState.wantsRematch.own ? "asked" : roomState.wantsRematch.peer ? "invited" : "ready"}
                 onRematch={mode === "online" ? requestRematch : play}
                 onLeave={leave}
+                reward={reward}
+                onRetryReward={() => void claimReward()}
               />
             </div>
           )}

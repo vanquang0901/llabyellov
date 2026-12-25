@@ -101,7 +101,7 @@ export class BotAthlete {
     const urge = distance < ARRIVED ? 0 : Math.min(1, distance / BRAKE_DISTANCE) / distance;
     const [vx, vz] = [dx * urge + (push?.x ?? 0), dz * urge + (push?.z ?? 0)];
     if (Math.hypot(vx, vz) < 0.05) return motion.run(0, 0);
-    motion.run(vx, vz, "run", this.pace * control.paceScale);
+    motion.run(vx, vz, control.gait, this.pace * control.paceScale);
   }
 
   private finishTry(flight: number) {

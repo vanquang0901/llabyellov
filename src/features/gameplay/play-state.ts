@@ -51,7 +51,11 @@ export type TargetState = {
   target: Point;
   /** Con trỏ đang chỉ ra ngoài vùng được phép nên chỗ ngắm bị kéo về mép. */
   isClamped: boolean;
-  /** Chỉ có khi đang lấy lực, đang chờ bóng phát rơi xuống, hoặc đang giơ tay chắn mà bóng sắp tới tay (khi đó là đường bóng bật ra nếu chắn trúng giữa tay). */
+  /**
+   * Chỉ có khi đang lấy lực, đang chờ bóng phát rơi xuống, hoặc đang giơ tay chắn mà bóng sắp tới tay (khi đó là
+   * đường bóng bật ra nếu chắn trúng giữa tay). Đang chọn quả tung thì là đường bóng tung; tung xong mà chưa
+   * giữ chuột thì là phần đường còn lại của quả bóng đó, để biết chạy đà tới đâu.
+   */
   preview: {
     /** Đường bóng tính bằng đúng phép mô phỏng của cú đánh thật, từ tay tới sàn. */
     path: readonly Vector3[];

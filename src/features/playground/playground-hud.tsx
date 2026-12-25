@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import type { BallState } from "@/features/ball/ball-simulation";
+import { BallMarkPanel } from "@/features/gameplay/hud/ball-mark-panel";
 import type { Hud, Playground } from "./create-playground";
+import { ExerciseStatus } from "./exercise-status";
 
 const STATE_LABELS: Record<BallState, string> = {
   idle: "Đứng yên", held: "Trong tay", tossed: "Vừa tung", flying: "Đang bay", spinning: "Bay xoáy", rolling: "Đang lăn",
@@ -69,6 +71,11 @@ export function PlaygroundHud({ playground, isCompact = false }: { playground: P
         <dt>Chạm cuối</dt>
         <dd>{describeTouch(hud)}</dd>
       </dl>
+      {/* Bảng điều khiển có thể đang ẩn hoặc ở tab khác, nên kết quả bài tập luôn hiện ở đây. */}
+      {hud.coach && <div className="mt-2 border-t border-white/15 pt-2"><ExerciseStatus state={hud.coach} hasTitle /></div>}
+      <div className="mt-2 empty:hidden">
+        <BallMarkPanel mark={hud.ballMark} facing={hud.markFacing} />
+      </div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { COURT, FLOOR, NET, NET_HEIGHTS } from "@/features/arena/dimensions";
 import { BALL_CONFIG } from "./ball-config";
-import { BallSimulation, FIXED_STEP, type BallContact } from "./ball-simulation";
+import { BallSimulation, FIXED_STEP, type BallContact, BALL_MARK_RADIUS, getLineGap, isInBounds } from "./ball-simulation";
 import { flyThrough, solveLaunchVelocity } from "./ballistics";
 import { capsule, createArenaColliders } from "./colliders";
 
@@ -179,5 +179,33 @@ describe("trong hay ngoài sân", () => {
   it("bóng chạm sàn bên ngoài là ra ngoài", () => {
     expect(land(COURT.length / 2 + 0.12, 0)).toEqual({ inBounds: false, state: "outOfBounds" });
     expect(land(0.5, COURT.width / 2 + 0.2)).toEqual({ inBounds: false, state: "outOfBounds" });
+  });
+
+  it("xét theo vệt bóng chứ không theo tâm bóng: tâm đã ra ngoài mà vệt còn sượt mép ngoài của vạch thì vẫn là trong sân", () => {
+    const [deep, wide] = [COURT.length / 2, COURT.width / 2];
+    // Tâm bóng ra ngoài vạch ít hơn bán kính vệt: vệt còn chạm vạch.
+    for (const out of [0.01, 0.04, BALL_MARK_RADIUS - 0.004]) {
+      expect(land(deep + out, 1).inBounds).toBe(true);
+      expect(land(-deep - out, -2).inBounds).toBe(true);
+      expect(land(3, wide + out).inBounds).toBe(true);
+      expect(land(-3, -wide - out).inBounds).toBe(true);
+    }
+    // Ra xa hơn bán kính vệt, dù chỉ vài li: vệt nằm hẳn bên ngoài.
+    for (const out of [BALL_MARK_RADIUS + 0.004, 0.1, 0.5]) {
+      expect(land(deep + out, 1).inBounds).toBe(false);
+      expect(land(3, -wide - out).inBounds).toBe(false);
+    }
+  });
+
+  it("khoảng hở tới vạch tính từ mép vệt: âm là vệt còn đè lên sân, dương là cách vạch chừng đó; ngoài góc sân thì đo tới đúng cái góc", () => {
+    const [deep, wide] = [COURT.length / 2, COURT.width / 2];
+    expect(getLineGap({ x: deep + 0.2, z: 0 })).toBeCloseTo(0.2 - BALL_MARK_RADIUS, 6);
+    expect(getLineGap({ x: 0, z: -wide - 0.3 })).toBeCloseTo(0.3 - BALL_MARK_RADIUS, 6);
+    expect(getLineGap({ x: deep, z: 0 })).toBeCloseTo(-BALL_MARK_RADIUS, 6);
+    expect(getLineGap({ x: deep - 1, z: wide - 0.4 })).toBeCloseTo(-0.4 - BALL_MARK_RADIUS, 6);
+    // Chéo ra ngoài góc 6 cm mỗi chiều: tâm cách góc 8,5 cm nên vệt 7 cm không còn chạm, dù mỗi chiều đều chưa quá 7 cm.
+    expect(getLineGap({ x: deep + 0.06, z: wide + 0.06 })).toBeCloseTo(Math.hypot(0.06, 0.06) - BALL_MARK_RADIUS, 6);
+    expect(isInBounds({ x: deep + 0.06, z: wide + 0.06 })).toBe(false);
+    expect(isInBounds({ x: deep + 0.04, z: wide + 0.04 })).toBe(true);
   });
 });

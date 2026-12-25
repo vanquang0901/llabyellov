@@ -10,10 +10,11 @@ export const COURT = {
   lineWidth: 0.05,
   /** Khoảng cách từ tâm lưới tới mép ngoài vạch tấn công. */
   attackLine: 3,
-  freeZone: 3,
+  /** Bề rộng vùng tự do màu xanh quanh sân, gấp rưỡi mức tối thiểu 3 m của luật. Hàng rào, khán đài và tường đều lùi theo. */
+  freeZone: 4.5,
 };
 
-/** Mặt sàn thi đấu gồm cả vùng tự do: 24 × 15 m. */
+/** Mặt sàn thi đấu gồm cả vùng tự do: 27 × 18 m. */
 export const FLOOR = {
   length: COURT.length + COURT.freeZone * 2,
   width: COURT.width + COURT.freeZone * 2,

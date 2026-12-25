@@ -30,8 +30,11 @@ export type RoomState =
 
 /** Đội hình và đồng phục của một bên, do chính bên đó chọn. */
 export type Squad = { lineup: Member[]; kit: Kit };
-/** Phần tử đầu là đội của máy này, phần tử sau là đội của đối thủ. */
-export type Begin = { rules: Rules; lineups: readonly [Member[], Member[]]; kits: readonly [Kit, Kit]; firstServer: TeamId };
+/**
+ * Hai máy nhận cùng một trận: `lineups`, `kits` và `firstServer` xếp theo số đội, chủ phòng là đội 0 và
+ * khách là đội 1. Chỉ `team`, đội của máy này, là khác nhau.
+ */
+export type Begin = { rules: Rules; team: TeamId; lineups: readonly [Member[], Member[]]; kits: readonly [Kit, Kit]; firstServer: TeamId };
 
 type Options = {
   code: string;
@@ -71,6 +74,7 @@ export class Room {
   private handlers: Handlers | null = null;
   private rules: Rules | null;
   private peer: string | null = null;
+  /** Phần tử đầu là đội của máy này, phần tử sau là đội của đối thủ. */
   private squads: [Squad, Squad] = [{ lineup: [], kit: HOME_KIT }, { lineup: [], kit: HOME_KIT }];
   private beginMessage: Extract<NetBody, { t: "begin" }> | null = null;
   private round = 0;
@@ -230,12 +234,12 @@ export class Room {
     if (message.lineup.length !== this.rules.size) return;
     this.round = message.m;
     this.squads[1] = { lineup: message.lineup, kit: message.kit };
-    this.begin(message.serve === 0 ? 1 : 0);
+    this.begin(message.serve);
   }
 
   private startRound() {
     this.round++;
-    // Đấu lại thì đổi quyền phát đầu tiên.
+    // Đấu lại thì đổi quyền phát đầu tiên. Số đội dùng chung cho hai máy: 0 là chủ phòng.
     const serve: TeamId = this.round % 2 === 1 ? 0 : 1;
     this.beginMessage = { t: "begin", to: this.peer!, serve, ...this.squads[0] };
     this.send(this.beginMessage);
@@ -247,8 +251,10 @@ export class Room {
     this.relay = null;
     this.update({ phase: "playing", code: this.options.code, link: this.isPeerAway ? "away" : "good", wantsRematch: { own: false, peer: false } });
     this.ping();
-    const [own, peer] = this.squads;
-    this.handlers!.onBegin({ rules: this.rules!, lineups: [own.lineup, peer.lineup], kits: [own.kit, peer.kit], firstServer });
+    const [host, guest] = this.isHost ? this.squads : [this.squads[1], this.squads[0]];
+    this.handlers!.onBegin({
+      rules: this.rules!, team: this.isHost ? 0 : 1, lineups: [host.lineup, guest.lineup], kits: [host.kit, guest.kit], firstServer,
+    });
   }
 
   private setPeerWish(peer: boolean) {

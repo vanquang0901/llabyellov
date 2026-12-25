@@ -4,7 +4,7 @@ import { AVERAGE_ATTRIBUTES } from "@/features/gameplay/attributes";
 import { BODY_TYPES, DEFAULT_LOOKS, HAIR_COLORS, parseLook } from "@/features/player/look";
 import { seededRandom } from "@/lib/random";
 import { getDefenceSpot, getReceiveSpot, getSlot, isFrontRow } from "./formation";
-import { buildLineup, createSquad, getDisplayName, getFit, getRoles, TEAM_SIZES } from "./lineup";
+import { buildLineup, createSquad, getCallName, getDisplayName, getFit, getRoles, TEAM_SIZES } from "./lineup";
 import { BOT_NAMES, isName, MAX_NAME_LENGTH } from "./names";
 
 describe("máy tự xếp đội", () => {
@@ -135,6 +135,13 @@ describe("tên cầu thủ", () => {
     expect(new Set(mates.map(({ name }) => name)).size).toBe(5);
     expect(mates.every(({ name }) => BOT_NAMES.female.includes(name))).toBe(true);
     expect(getDisplayName({ isHuman: false, name: "", number: 12 })).toBe("Số 12");
+    // Nhãn trên đầu người của cả hai đội: máy gọi theo tên, người chơi ở máy bên kia là "Đối thủ".
+    expect(mates.map((mate) => getCallName(mate, false))).toEqual(mates.map(({ name }) => name));
+    expect(mates.map((mate) => getCallName(mate, true))).toEqual(mates.map(({ name }) => name));
+    expect(getCallName(own, true)).toBe("Đối thủ");
+    // Nhân vật của mình mà đang để máy giữ (đã đổi sang người khác) thì gọi theo số áo.
+    expect(getCallName(own, false)).toBe(`Số ${own.number}`);
+    expect(getCallName({ isHuman: false, name: "", number: 12 }, true)).toBe("Số 12");
   });
 
   it("cùng một seed thì tên không đổi, và đặt tên không làm đổi số áo, vai trò, chỉ số hay ngoại hình", () => {

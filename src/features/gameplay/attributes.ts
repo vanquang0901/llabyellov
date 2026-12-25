@@ -20,6 +20,43 @@ export const AVERAGE_ATTRIBUTES: Attributes = {
   power: AVERAGE, accuracy: AVERAGE, jump: AVERAGE, speed: AVERAGE, reaction: AVERAGE, technique: AVERAGE, stamina: AVERAGE, defense: AVERAGE,
 };
 
+/**
+ * Giới hạn khi người chơi tự chỉnh chỉ số, tính theo điểm (mỗi chỉ số 0–100): tổng tám chỉ số không quá `total`, và
+ * không chỉ số nào cao hơn chỉ số thấp nhất quá `spread` điểm. Cầu thủ máy được tuyển ngẫu nhiên, không theo giới hạn này.
+ */
+export const ATTRIBUTE_BUDGET = { total: 520, spread: 20 } as const;
+
+const toPoints = (value: number) => Math.round(value * 100);
+
+/** Số điểm đã dùng, còn lại, và chỉ số thấp nhất, cao nhất; tất cả tính theo điểm. */
+export function getBudget(attributes: Attributes) {
+  const points = ATTRIBUTE_IDS.map((id) => toPoints(attributes[id]));
+  const used = points.reduce((sum, value) => sum + value, 0);
+  return { used, left: ATTRIBUTE_BUDGET.total - used, lowest: Math.min(...points), highest: Math.max(...points) };
+}
+
+/** Bộ chỉ số người chơi được phép dùng: mỗi chỉ số là số điểm nguyên từ 0 đến 100 và cả bộ nằm trong `ATTRIBUTE_BUDGET`. */
+export function isWithinBudget(attributes: Attributes) {
+  const isWhole = ATTRIBUTE_IDS.every((id) => attributes[id] >= 0 && attributes[id] <= 1 && Math.abs(attributes[id] * 100 - toPoints(attributes[id])) < 1e-6);
+  const { left, lowest, highest } = getBudget(attributes);
+  return isWhole && left >= 0 && highest - lowest <= ATTRIBUTE_BUDGET.spread;
+}
+
+/** Khoảng điểm mà một chỉ số còn đặt được khi các chỉ số khác giữ nguyên. */
+export function getPointRange(attributes: Attributes, id: AttributeId) {
+  const others = ATTRIBUTE_IDS.filter((other) => other !== id).map((other) => toPoints(attributes[other]));
+  const { total, spread } = ATTRIBUTE_BUDGET;
+  const min = Math.max(0, Math.max(...others) - spread);
+  const max = Math.min(100, Math.min(...others) + spread, total - others.reduce((sum, value) => sum + value, 0));
+  return { min, max: Math.max(min, max) };
+}
+
+/** Đặt một chỉ số theo điểm; vượt giới hạn thì dừng ở mức gần nhất còn được phép. */
+export function setAttribute(attributes: Attributes, id: AttributeId, points: number): Attributes {
+  const { min, max } = getPointRange(attributes, id);
+  return { ...attributes, [id]: Math.min(max, Math.max(min, Math.round(points))) / 100 };
+}
+
 /** Mỗi chỉ số làm thay đổi tối đa bao nhiêu khi đi từ 0 lên 1. */
 const SPREADS = {
   hitSpeed: 0.16, hitDistance: 0.12, scatter: -0.8, jumpHeight: 0.4, runSpeed: 0.24,

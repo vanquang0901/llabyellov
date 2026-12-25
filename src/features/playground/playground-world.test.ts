@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FLOOR } from "@/features/arena/dimensions";
 import { FIXED_STEP } from "@/features/ball/ball-simulation";
 import { CLIPS, getClip } from "@/features/player/clips";
 import type { HitEvent } from "@/features/vfx/events";
@@ -160,6 +161,8 @@ describe("sân thử", () => {
     world.steer({ x: -1, z: 1, isSprinting: false, isCrouching: false });
     run(world, 6);
     expect(world.player.placement.x).toBeGreaterThan(0.4);
-    expect(world.player.placement.z).toBeLessThan(6.5);
+    // Dừng cách hàng rào bên hông (mép sàn) ít nhất một mét.
+    expect(world.player.placement.z).toBeLessThan(FLOOR.width / 2 - 1);
+    expect(world.player.placement.z).toBeGreaterThan(FLOOR.width / 2 - 1.5);
   });
 });

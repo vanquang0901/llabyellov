@@ -274,6 +274,8 @@ export function createStage(container: HTMLElement, { fontFamily, initialShot, o
       isBackdrop = next;
       frameCap = createCap();
     },
+    /** Đặt camera ngay vào góc máy mới, không lướt: dùng khi chỗ mới ở hẳn phía bên kia sân. */
+    jumpTo: snapTo,
     moveTo(shot: CameraShot) {
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return snapTo(shot);
       transition = {

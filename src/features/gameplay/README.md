@@ -20,8 +20,8 @@ Mức Tự động chọn bậc theo nhịp khung hình (`createAutoQuality` tro
 
 | Phím mặc định | Tác dụng |
 | --- | --- |
-| `W A S D`, phím mũi tên | Di chuyển theo góc nhìn |
-| `Shift` | Chạy nước rút, tốn thể lực |
+| `W A S D`, phím mũi tên | Di chuyển theo góc nhìn. Lùi về cuối sân thì nhân vật quay hẳn người lại chạy, nhanh như lúc lên lưới; đang giữ chuột lấy lực hoặc hạ thấp người thì vẫn nhìn bóng và đi giật lùi chậm |
+| `Shift` | Chạy nước rút, tốn thể lực nhanh gấp ba chạy thường |
 | `Cách` | Nhảy. Đang cầm bóng thì giữ để phát bóng nhảy |
 | `Ctrl` hoặc `X` | Hạ thấp người, đỡ bóng thấp |
 | `Ctrl` + `A` / `D` | Lao sang trái, phải |
@@ -44,12 +44,25 @@ Không giữ phím nào thì chuột trái là đòn máy chọn hộ theo tình
 | Hạ thấp | Trái | Đỡ bóng thấp | như trên sàn | | | | | |
 | Đang nhảy | Trái | Đập hoặc chắn | Nhảy chuyền | Bỏ nhỏ | Đánh xoáy qua tay chắn | Bỏ bóng qua lưới | Đập nhẹ | Chuyền một tay |
 | | Phải | Nhảy chắn | Đập chéo sân | Chắn giảm lực | Đập dọc biên | (Nhảy chắn) | Đập thẳng | (Nhảy chắn) |
-| Cầm bóng | Trái | Phát cao tay | Phát không xoáy | Phát thấp tay | Phát nhảy không xoáy | Phát nhảy uy lực | (Phát cao tay) | (Phát cao tay) |
+| Cầm bóng | Trái | Phát cao tay | Phát không xoáy | Phát thấp tay | Phát nhảy không xoáy | Phát nhảy uy lực | Tung bóng | (Phát cao tay) |
 | | Phải | – | – | – | – | – | – | Thả bóng (chỉ ở sân thử) |
+| Bóng đã tung | Trái | Đập phát bóng | (Đập phát bóng) | | | | | |
 
 Ô trong ngoặc là tổ hợp không có đòn riêng: nút chuột đó ra đòn "không phím" của cùng tình huống. Ô `–` là không ra đòn nào. `Cách` khi cầm bóng là "Phát bóng nhảy". Chắn đôi và chắn ba không có phím riêng: đồng đội giơ tay sát bên thì cú chắn tự thành chắn đôi, chắn ba. Đang giơ tay thì giữ `A` / `D` để lái sang bên.
 
 **Phát bóng** bấm hai lần: giữ và thả để chọn lực rồi tung bóng, bấm lần nữa khi bóng rơi tới tay.
+
+**Đập bóng**: `Cách` để nhảy, giữ chuột trái lấy lực, thả khi bóng tới tay. Trên không lực đầy sau 0,3 giây giữ chuột (`POWER_CONFIG.chargeSeconds`). Chạy đà về phía lưới rồi mới nhảy thì đà chạy được cộng thẳng vào lực, tới nửa thanh lực khi chạy hết đà (`HUMAN_ASSIST.runUp`): chạy đà, nhảy, gõ chuột một cái là đã vào mức Mạnh; giữ thêm chừng 0,15 giây là đầy. Đứng nhảy tại chỗ thì phải giữ chuột đủ lâu. Phần cộng này chỉ dành cho người ngồi trước máy và chỉ cho cú đập, không cho nhảy chuyền hay bỏ nhỏ.
+
+Lực quyết định tốc độ bóng, và cú đập mạnh phải ra bóng mạnh (`DRIVE` trong `strike.ts`). Lực Nhẹ (tới 30%): bóng rơi đúng chỗ ngắm, không qua được lưới ở tốc độ đó thì đi chậm và bổng hơn. Lực càng quá mức đó thì bóng càng được rơi sâu hơn chỗ ngắm, theo đúng hướng đã ngắm, để giữ nguyên tốc độ; từ 60% trở lên thì được lùi sâu tới sát vạch cuối sân (chừa lại bằng bán kính lệch, ít nhất 0,5 m). Chỉ khi rơi sâu hết mức mà vẫn không qua được lưới, bóng mới phải chậm lại. Vì vậy ngắm gần lưới mà đập hết lực thì bóng không thành quả bổng 27 km/h như trước mà đi 112 km/h và rơi sâu hơn; muốn bóng rơi ngắn thì đập nhẹ hoặc dùng bỏ nhỏ. Đường bóng và vòng sai số trên sân vẽ đúng chỗ bóng sẽ rơi theo lực đang giữ. Máy chịu cùng luật này.
+
+**Tự tung bóng rồi nhảy đập** (`F` + chuột trái khi cầm bóng) là cú phát nặng và xoáy nhất, nhưng mọi nhịp đều do người chơi tự canh:
+
+1. Giữ `F`, giữ chuột trái để chọn quả tung: giữ càng lâu bóng càng bổng (đỉnh từ 3,4 tới 6,6 m) và rơi càng xa (0,5 tới 2,8 m) về phía con trỏ. Con trỏ ở gần hơn tầm đó thì bóng rơi đúng chỗ con trỏ, nên muốn tung bổng mà gần thì chỉ sát chân. Đường bóng tung và chỗ rơi hiện ngay trên sân.
+2. Thả chuột để tung. Bóng rời tay thì chạy đà theo nó (`W A S D`, `Shift`); phần đường bóng còn lại vẫn hiện trên sân.
+3. `Cách` để nhảy, rồi giữ và thả chuột trái như một cú đập: thả đúng lúc bóng rơi ngang tầm tay thì được chấm Hoàn hảo.
+
+Chạy đà càng nhanh về phía lưới lúc giậm nhảy thì cú đập càng nặng, càng xoáy và nhảy càng cao; đứng nhảy tại chỗ chỉ còn 82% (`FREE_TOSS` trong `player-control.ts`). Trong trận, chân chưa rời sàn thì chưa được bước qua vạch cuối sân, mỗi quả tung chỉ được nhảy một lần, và không đập trúng thì bóng rơi xuống là lỗi phát bóng. Máy không dùng cú phát này.
 
 Trình duyệt giữ riêng vài tổ hợp với `Ctrl` mà trang web không chặn được: `Ctrl + W` (đóng tab) và `Ctrl + T` (mở tab) trên Windows và Linux, `Ctrl + Tab` (đổi tab) trên mọi máy. Khi cần hạ thấp người kèm một phím khác thì dùng `X` thay cho `Ctrl`.
 
@@ -98,7 +111,7 @@ Nhập liệu không biết luật: nó chỉ gọi `press`, `release`, `startJu
 
 ### Một cú đánh đi qua những bước nào
 
-1. Bấm chuột: `getSkill` chọn đòn, `getBlockReason` kiểm tra luật. Không được phép thì báo lý do, không vung tay. Đòn máy chọn hộ (`pickByContext`) luôn là đòn đứng; chỉ khi bóng ở sân mình, đứng không tới mà lao thì kịp, nó mới chọn lao người. Đang nhảy mà luật cấm cả đập lẫn chắn (hàng sau, libero) thì đòn mặc định là nhảy chuyền.
+1. Bấm chuột: `getSkill` chọn đòn, `getBlockReason` kiểm tra luật. Không được phép thì báo lý do, không vung tay. Đòn máy chọn hộ (`pickByContext`) luôn là đòn đứng; chỉ khi bóng ở sân mình, đứng không tới mà lao thì kịp, nó mới chọn lao người. Cú lao không chỉ hướng về lưới: `getStrikeFacings` trong `player-control.ts` cho người quay thẳng về chỗ bóng rơi xuống tầm tay (`getChasePoint`), nên bóng rơi sau lưng hay chéo sau lưng (đồng đội chuyền hỏng, bóng bật ra sau) vẫn lao theo cứu được; bóng cứu lên vẫn bay theo hướng ngắm. Bóng ở sau lưng quá `CHASE_BEHIND` thì thử hướng đó trước, còn lại thử lao về lưới trước. Đang nhảy mà luật cấm cả đập lẫn chắn (hàng sau, libero) thì đòn mặc định là nhảy chuyền.
 2. Giữ chuột: lực tăng đều. Mỗi khung hình, `getTarget()` đưa con trỏ về vùng hợp lệ rồi chạy thử cú đánh bằng chính `BallSimulation` để vẽ đường bóng. Chỗ ngắm xa hơn tầm của đòn thì thanh lực ghi "Quá tầm" (`isOutOfRange`). Bóng sẽ vòng ra ngoài cọc giới hạn thì báo luôn là ra ngoài.
 
    Thanh lực (`hud/power-meter.tsx`) là một dải nhỏ để không che sân: bốn đoạn ứng với bốn mức lực, đoạn càng cao thì mức càng mạnh, và phần đã đầy đổi màu theo mức đang đạt. Vạch trắng là lực vừa đủ để bóng tới chỗ ngắm; đoạn có sọc chéo là vùng bóng dễ lệch. Quá tầm thì vạch đổi sang màu cam và nằm ở cuối thanh. Bên phải là mức xoáy (mũi tên và con số) và phần trăm lực. Mọi thông tin đó cũng được đọc thành chữ cho trình đọc màn hình.
@@ -114,11 +127,27 @@ Phát bóng nhảy: đứng gần vạch cuối sân thì bước đà tự ng�
 
 Đổi từ động tác này sang động tác khác thì `athlete-view.ts` chuyển tiếp theo quán tính: phần lệch giữa tư thế đang hiển thị và tư thế mới được giữ lại cùng vận tốc của nó rồi tắt dần, nên tay đang vung hay người đang hạ xuống vẫn đi tiếp theo đà chứ không khựng lại. Cú giật mình khi bóng đập vào người là một lớp cộng thêm chỉ để nhìn: nó không lọt vào tư thế dùng cho khung va chạm và chỗ chạm bóng. Bóng trúng người giữa lúc đang vung tay thì cú giật tắt dần và hết hẳn trước lúc tay chạm bóng (`clear` và `gone` trong `FLINCH`).
 
+Rảnh tay mà lùi về cuối sân nhanh hơn `TURN_BACK_SPEED` thì nhân vật quay hẳn người theo hướng chạy (`getIdleFacing`), kể cả cầu thủ máy, và chạy với tốc độ như lên lưới (`SPEEDS.run`). Đang giữ chuột lấy lực thì dáng chạy đổi sang `guard`: mặt vẫn theo hướng ngắm, lùi là đi giật lùi tối đa 3 m/s. Hạ thấp người cũng không quay lưng lại bóng. Dừng lại thì quay về nhìn bóng.
+
 Dáng chạy trộn theo vận tốc. Hãm đà hay đổi chiều thì vận tốc thật mất rất nhanh, nên `actor-motion.ts` giữ lại cho dáng chạy phần tốc độ vừa mất rồi cho nó tan dần (`MOMENTUM`): tư thế không sụp từ chạy về đứng trong vài khung hình, còn nhịp chân vẫn tính theo vận tốc thật. Rời dáng đi bộ cũng từ từ (`STROLL.response`), và đang chạy nước rút nhanh hơn `CUT.sprint` mà đổi hướng thì giữ nguyên nhịp chân. Lệnh mới cắt ngang một động tác cảm xúc thì chuyển tiếp dài ít nhất `REACTION_FADE`.
 
 Đầu và cổ quay theo bóng trong giới hạn `LOOK` của `athlete-view.ts`: sang mỗi bên 55°, cúi 30° và ngẩng 40° so với phương ngang, không ngửa quá 75° so với ngực; càng gần giới hạn thì quay càng chậm chứ không khựng lại, bóng ở hẳn sau lưng thì thôi nhìn. Clip tự đưa đầu ra ngoài giới hạn thì giữ nguyên. Khung va chạm của đầu là một capsule theo hộp sọ đang vẽ (`SKULL`, lấy từ `HEAD` trong `../player/face.ts`), vì đầu vẽ to hơn khung xương. Mỗi người thở và đung đưa theo nhịp riêng suy ra từ số áo và màu áo (`getRhythm`), nên hai đội không nhún cùng nhau.
 
 Đường dự đoán và cú đánh thật dùng cùng một phép tính, có cả trọng lực, lực cản, xoáy và lưới. Vòng tròn sai số là mức lệch khi thả đúng nhịp; thả lệch nhịp (chỉ được chấm "Tốt", "Sớm" hay "Muộn") thì bóng lệch xa hơn vòng đó. Cú chắn có đường bóng dự đoán nhưng chỉ hiện trong khoảnh khắc từ lúc đối thủ đập tới lúc bóng chạm tay (khoảng 0,06 giây với cú đập mạnh), vì trước đó chưa biết bóng đi đường nào. Cú chắn chỉ có đường bóng dự đoán, không có vòng sai số, vì bóng bật ra tuỳ chỗ nó gặp tay.
+
+Không cú nào chính xác tuyệt đối: chuyền, đỡ, phát và đập đúng nhịp, lực vừa phải, chỉ số trung bình thì bóng vẫn rơi lệch chỗ ngắm tới 0,5 m (`SCATTER`); bỏ nhỏ lệch tới 0,4 m, lao cứu bóng tới 0,7 m. Chỉ số chính xác, mức chấm nhịp, lực quá tay và độ mệt nhân thêm vào con số đó.
+
+**Thể lực** (`stamina.ts`): bóng đang trong cuộc thì thể lực chỉ có vơi dần, không hồi lại. Mỗi động tác tốn một mức riêng (`STAMINA_CONFIG`): chạy thường 2,7% mỗi giây, chạy nước rút 9% mỗi giây, nhảy 6%, đập hết lực 10,5%, phát 9%, lao cứu bóng 15%, chắn và bỏ nhỏ 3%, đệm 2,25%, chuyền 1,5%; đánh nhẹ thì tốn ít hơn, chỉ số sức bền cao thì tốn ít hơn nữa. Thể lực vơi tới đâu thì người đó yếu đi tới đó, theo đúng tỉ lệ: cạn hẳn thì chạy chậm 30%, phản xạ kém 35% (người chơi: khoảng lệch nhịp còn được chấm hoàn hảo hẹp lại chừng đó; máy: nhận ra đường bóng muộn hơn), nhảy thấp 20% và bóng lệch thêm 60%; còn nửa thể lực thì bằng một nửa các mức này. Cạn thể lực thì không chạy nước rút được nữa. Có đội ghi điểm là mọi người của cả hai đội đầy lại ngay (`applyVerdict` trong `match/match-world.ts`). Ở sân thử, bóng chạm sàn là hết một pha nên cũng đầy lại; lúc không có bóng trong cuộc thì đứng nghỉ sẽ hồi dần, chỉ chạy nước rút mới tốn.
+
+**Chỉ số** (`attributes.ts`): tám chỉ số, mỗi chỉ số từ 0 tới 100 điểm; 60 điểm là mức trung tính, các con số trong tài liệu này đều tính ở mức đó. Người chơi tự chia điểm trong một giới hạn chung (`ATTRIBUTE_BUDGET`): tổng không quá 520 điểm (trung bình 65 mỗi chỉ số) và không chỉ số nào cao hơn chỉ số thấp nhất quá 20 điểm, nên muốn một chỉ số thật cao thì phải kéo cả những chỉ số còn lại lên theo, và không ai vừa dồn hết vào một điểm mạnh vừa bỏ trắng điểm yếu. `getPointRange` cho biết một chỉ số còn kéo được trong khoảng nào khi giữ nguyên các chỉ số khác, `setAttribute` ghim giá trị vào khoảng đó, `isWithinBudget` kiểm cả bộ. Bảng chỉnh (`hud/attributes-panel.tsx`) ghi số điểm đã dùng, khoảng được phép của từng thanh và tô dải đó ngay dưới thanh kéo. Năm kiểu vận động viên dựng sẵn (`player-styles.ts`) đều dùng vừa hết 520 điểm với độ chênh đúng 20. Cầu thủ máy lấy chỉ số ngẫu nhiên (`match/lineup.ts`) và không theo giới hạn này; ở trận qua mạng, đội hình có người chơi vượt giới hạn bị từ chối (`match/net/messages.ts`).
+
+Bóng chạm sàn thì để lại một vệt tròn bán kính 7 cm (`BALL_MARK_RADIUS` trong `ball/ball-simulation.ts`), và trong hay ngoài xét theo vệt đó chứ không theo tâm bóng: vệt còn chạm vạch, dù chỉ sượt mép ngoài, là bóng trong sân (`getLineGap`, `isInBounds`). Vệt được vẽ ngay trên sàn, to đúng bằng vệt dùng để xét, kèm một vòng xanh (trong sân) hoặc đỏ (ngoài sân) để nhìn từ xa vẫn thấy; camera càng xa thì vòng càng to, còn chấm sẫm ở giữa luôn giữ đúng cỡ thật (`ball-effects.ts`); nó ở lại tới lượt phát sau, ở sân thử thì tới cú đánh hay quả bóng kế tiếp. Ở trận qua mạng, vệt đi kèm phán quyết: máy nào phán quyết pha bóng thì gửi luôn chỗ bóng chạm sàn và kết luận trong hay ngoài của mình, máy kia dùng đúng vệt đó thay cho vệt tự tính, nên hai đội luôn xem cùng một vệt và đọc cùng một kết quả. Quả bóng ở máy nhận còn chưa xuống tới sàn thì vệt chờ nó chạm sàn rồi mới hiện (lâu nhất 0,6 giây). Máy không phán quyết thấy bóng chạm sàn trước khi nghe tin thì vệt của nó chỉ là tạm: bên kia báo đã cứu được bóng là vệt bị xoá.
+
+Mép trên màn hình có khung "Vệt bóng" đọc kết luận thành lời, như "Trong sân: vệt bóng chạm vạch" hay "Ngoài sân: vệt bóng cách vạch 4 cm" (từ một mét trở lên thì đọc theo mét). Bóng ra ngoài thì xa vạch tới đâu cũng báo; bóng trong sân thì chỉ báo khi tâm vệt cách mép sân không quá 45 cm. Bóng sát vạch có thêm hình soi cận cảnh nhìn từ trên xuống, đúng tỉ lệ với vạch sân, xoay theo hướng camera đang nhìn (phía xa camera nằm trên) để khớp với hình trên sân (`ball-mark.ts`, `hud/ball-mark-panel.tsx`).
+
+Đội của người chơi mất điểm vì lỗi của chính mình (đánh ra ngoài, phát hỏng, để bóng rơi trên sân mình...) thì khung đó đổi thành "Bóng lỗi" kèm ai lỗi và lỗi gì, ví dụ "Huy (số 7): đánh bóng ra ngoài" hay "Bạn: phát bóng hỏng"; vệt bóng chỉ còn là dòng chú thích bên dưới, sát vạch thì vẫn có hình soi. Đối thủ lỗi, đối thủ ghi điểm, hay đang ngồi xem trận thì vẫn là "Vệt bóng" để hai đội xác nhận. Người mắc lỗi là người của đội thua đã chạm bóng sau cùng, hoặc người phát khi bóng chưa được phát đi (`getCulprit` trong `match/match-world.ts`); không quy được cho ai, như bóng tự bật vào người rồi ra ngoài, thì báo theo đội. Dòng báo điểm cũng ghi số áo người đó.
+
+Chắn trúng không phải là ăn điểm chắc. Bóng bật khỏi tay tuỳ lực của cú đập tới và chỗ nó gặp tay (`planBlock`, `BLOCK_REBOUND` trong `player-control.ts`): bóng tới chậm hơn 10 m/s mà trúng giữa tay thì bị đè cắm xuống cách chỗ chạm chừng 2,2 m; cú đập càng mạnh (tới 26 m/s là hết mức) hoặc trúng càng lệch thì bóng bật ra xa hơn (tới 5,2 m) và chậm hơn, đội vừa đập còn kịp cứu. Bóng bật ra còn lệch ngẫu nhiên 0,25 tới 0,75 m quanh hướng tay đẩy. Hai người hai đội cùng với tới bóng trong một bước vật lý thì người ở bên lưới đang có bóng chạm trước (`MatchWorld.tick`).
 
 ## Chỉnh thông số
 
@@ -127,8 +156,14 @@ Dáng chạy trộn theo vận tốc. Hãm đà hay đổi chiều thì vận t�
 | Tốc độ nạp lực, mức bắt đầu khó kiểm soát, độ vung tay khi đánh nhẹ | `POWER_CONFIG` trong `power.ts` |
 | Mốc bốn mức lực | `POWER_STAGES` trong `power.ts` |
 | Độ lệch của từng loại đòn | `SCATTER`, `GRADE_SCATTER`, `LANE_SCATTER` trong `targeting.ts` |
+| Từ mức lực nào cú đập giữ tốc độ và rơi sâu hơn chỗ ngắm | `DRIVE` trong `strike.ts` |
+| Đà chạy cộng bao nhiêu lực cho cú đập của người chơi | `HUMAN_ASSIST.runUp` trong `player-control.ts` |
+| Vệt bóng to bao nhiêu khi xét trong hay ngoài | `BALL_MARK_RADIUS` trong `ball/ball-simulation.ts` |
+| Bóng bật khỏi tay chắn xa, nhanh và lệch tới đâu | `BLOCK` trong `skills.ts`, `BLOCK_REBOUND` trong `player-control.ts` |
+| Quả bóng tự tung và phần thưởng của chạy đà | dòng "Tung bóng", "Đập phát bóng" trong `skills.ts`, `FREE_TOSS` trong `player-control.ts` |
 | Mỗi chỉ số mạnh tới đâu | `SPREADS` trong `attributes.ts` |
-| Tốn và hồi thể lực | `STAMINA_CONFIG` trong `stamina.ts` |
+| Người chơi được chia bao nhiêu điểm chỉ số, các chỉ số được chênh nhau bao nhiêu | `ATTRIBUTE_BUDGET` trong `attributes.ts` |
+| Mỗi động tác tốn bao nhiêu thể lực, mệt thì chậm chân và kém phản xạ tới đâu | `STAMINA_CONFIG` trong `stamina.ts` |
 | Tầm với, tầm bóng, tốc độ của một đòn | dòng của đòn đó trong `skills.ts` |
 | Người chơi được nới vùng chạm bóng, nhịp thả chuột và mốc chấm nhịp bao nhiêu | `HUMAN_ASSIST` trong `player-control.ts` |
 | Phím mặc định | `DEFAULT_BINDINGS` trong `input/bindings.ts` |
@@ -148,6 +183,8 @@ Dáng chạy trộn theo vận tốc. Hãm đà hay đổi chiều thì vận t�
 | `../arena/frame-budget.test.ts`, `../arena/create-stage.test.ts` | Chế độ đồ hoạ tự động (lúc tải cảnh, khựng lẻ loi, máy chậm thật, tải nặng cách quãng, màn hình dưới 60 Hz), trần khung hình, cảnh chỉ vẽ lại khi có thay đổi |
 | `../playground/control-system.test.ts` | Di chuyển, lao, ngắm, dự đoán, lực, ngữ cảnh, luật, chỉ số, bấm loạn |
 | `../playground/gameplay.test.ts` | Từng đòn với bóng thật |
-| `../match/human-control.test.ts` | Đổi người, phát bóng, chắn đôi, chắn ba, luật chạm bóng, hàng trước hàng sau |
+| `../playground/exercises.test.ts` | Tab Tập: mỗi đòn một bài, bấm đúng nhịp thì đạt, sai đòn, hụt, tạm ngưng và kết thúc bài |
+| `attributes.test.ts`, `player-styles.test.ts` | Giới hạn chỉ số (tổng 520, chênh 20), kéo thanh nào cũng không vượt, kiểu vận động viên dựng sẵn |
+| `../match/human-control.test.ts` | Đổi người, phát bóng, tự tung bóng rồi nhảy đập, chắn đôi, chắn ba, bóng bật khỏi tay chắn, luật chạm bóng, hàng trước hàng sau |
 | `../match/net/match-relay.test.ts` | Hai máy đấu qua mạng giả: trễ, rớt tin, mất mạng, lệch tỉ số |
 | `../audio/create-audio.test.ts` | Âm thanh |

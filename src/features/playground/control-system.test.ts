@@ -26,6 +26,9 @@ import { PlaygroundWorld } from "./playground-world";
 
 const IDLE: Stick = { x: 0, z: 0, isSprinting: false, isCrouching: false };
 const byLabel = (label: string) => SKILLS.find((skill) => skill.label === label)!;
+/** Tự tung bóng rồi nhảy đập là một chuỗi nhiều lệnh, có bài riêng; các bài "một lần bấm" bỏ hai đòn đó ra. */
+const isTossPlay = ({ situation, isToss }: Skill) => situation === "tossed" || isToss === true;
+
 
 function createSession() {
   const world = new PlaygroundWorld();
@@ -136,6 +139,53 @@ describe("di chuyển", () => {
     expect(diagonal).toBeLessThanOrEqual(run * 1.02);
   });
 
+  it("lùi về cuối sân thì quay hẳn người lại chạy, nhanh như lúc lên lưới; dừng thì quay lại nhìn lưới", () => {
+    const { world, player, run } = createSession();
+    player.moveTo({ x: 9, z: 0, yaw: FACING_NET });
+    run(0.8, () => world.steer({ ...IDLE, x: -1 }));
+    const forward = player.velocity.length();
+
+    player.moveTo({ x: 3, z: 0, yaw: FACING_NET });
+    run(0.8, () => world.steer({ ...IDLE, x: 1 }));
+    // Mặt hướng về cuối sân (+X), tức quay 180° so với hướng nhìn lưới.
+    expect(Math.abs(Math.cos(player.placement.yaw - FACING_NET) + 1)).toBeLessThan(0.02);
+    expect(player.velocity.x).toBeCloseTo(forward, 1);
+
+    // Lùi chéo thì mặt hướng theo đúng đường chạy.
+    player.moveTo({ x: 3, z: 0, yaw: FACING_NET });
+    run(0.8, () => world.steer({ ...IDLE, x: 1, z: 1 }));
+    const { x, z } = player.velocity;
+    expect(Math.cos(player.placement.yaw - Math.atan2(x, z))).toBeGreaterThan(0.99);
+
+    run(1, () => world.steer(IDLE));
+    expect(player.placement.yaw).toBeCloseTo(FACING_NET, 1);
+  });
+
+  it("cúi thấp hoặc đang giữ chuột lấy lực thì lùi vẫn nhìn về lưới và đi chậm, không quay lưng lại bóng", () => {
+    const crouched = createSession();
+    crouched.player.moveTo({ x: 3, z: 0, yaw: FACING_NET });
+    crouched.run(0.8, () => crouched.world.steer({ ...IDLE, x: 1, isCrouching: true }));
+    expect(crouched.player.placement.yaw).toBeCloseTo(FACING_NET, 1);
+
+    const { world, control, player, run } = createSession();
+    control.isContextual = false;
+    control.aim = { x: -6, z: 0 };
+    player.moveTo({ x: 3, z: 0, yaw: FACING_NET });
+    control.key = "Q";
+    control.press("primary");
+    run(0.8, () => world.steer({ ...IDLE, x: 1 }));
+    expect(control.charge).not.toBeNull();
+    expect(player.placement.yaw).toBeCloseTo(FACING_NET, 1);
+    // Giật lùi tối đa 3 m/s, lại còn chậm thêm vì đang lấy lực.
+    expect(player.velocity.x).toBeGreaterThan(1);
+    expect(player.velocity.x).toBeLessThan(3.1);
+    // Buông chuột huỷ lực thì lại quay người chạy như thường.
+    control.cancelCharge();
+    run(0.8, () => world.steer({ ...IDLE, x: 1 }));
+    expect(Math.cos(player.placement.yaw - FACING_NET)).toBeLessThan(-0.95);
+    expect(player.velocity.x).toBeGreaterThan(4);
+  });
+
   it("chạy nước rút thì quay theo hướng chạy, đứng chờ thì quay theo bóng", () => {
     const { world, player, hits, run } = createSession();
     player.moveTo({ x: 6, z: -4, yaw: FACING_NET });
@@ -160,8 +210,9 @@ describe("di chuyển", () => {
       world.steer({ ...IDLE, z: direction, isSprinting: true });
     };
     run(3, shuttle);
-    expect(control.stamina.value).toBeLessThan(0.75);
-    run(9, shuttle);
+    expect(control.stamina.value).toBeLessThan(0.85);
+    // Chạy tới lúc cạn sức; quá lâu mà chưa cạn thì thôi.
+    for (let i = 0; i < 64 && !cues.includes("exhausted"); i++) run(0.25, shuttle);
     expect(cues).toContain("exhausted");
     run(0.5, shuttle);
     expect(control.getState()).toMatchObject({ isExhausted: true, isSprinting: false });
@@ -314,11 +365,37 @@ describe("ngắm bằng chuột", () => {
       expect(target.x).toBe(skill.kind === "spike" ? -2.5 : -1);
       expect(isClamped).toBe(true);
     }
-    // Cú đánh thật cũng vậy: ngắm sát lưới thì bóng đập vẫn rơi cách lưới 2,5 m.
-    const [spike, tip] = ["Đập bóng", "Bỏ nhỏ"].map((label) => perform(byLabel(label), "set", { aim: { x: -0.4, z: 1 } }));
+    // Cú đánh thật cũng vậy: ngắm sát lưới thì bóng đập nhẹ vẫn rơi cách lưới 2,5 m.
+    const [spike, tip] = ["Đập bóng", "Bỏ nhỏ"].map((label) => perform(byLabel(label), "set", { aim: { x: -0.4, z: 1 }, power: 0.3 }));
     expect(spike.control.timing?.result).toBe("perfect");
     expect(spike.landing!.x).toBeCloseTo(-2.5, 1);
     expect(tip.landing!.x).toBeCloseTo(-1, 1);
+  });
+
+  it("đập mạnh thì bóng giữ tốc độ: ngắm gần lưới tới đâu bóng cũng không thành quả bổng chậm, mà rơi sâu hơn chỗ ngắm, vẫn trong sân và đúng như đường đã vẽ", () => {
+    const getSpeed = ({ hits }: ReturnType<typeof perform>) => hits[1].outgoing.length();
+    const aim = { x: -3, z: 1 };
+    const [soft, firm, full] = [0.3, 0.6, 1].map((power) => perform(byLabel("Đập bóng"), "set", { aim, power }));
+    // Lực nhẹ: bóng rơi đúng chỗ ngắm, muốn qua lưới thì phải đi chậm và bổng.
+    expect(Math.hypot(soft.landing!.x - aim.x, soft.landing!.z - aim.z)).toBeLessThan(0.3);
+    expect(getSpeed(soft)).toBeLessThan(10);
+    // Lực mạnh: tốc độ đúng theo lực, chỗ rơi lùi sâu dần theo hướng đã ngắm.
+    expect(getSpeed(firm)).toBeGreaterThan(21);
+    expect(getSpeed(full)).toBeGreaterThan(28);
+    expect(firm.landing!.x).toBeLessThan(aim.x - 1.5);
+    expect(full.landing!.x).toBeLessThan(firm.landing!.x - 0.3);
+    for (const { landing, preview, control } of [firm, full]) {
+      expect(control.timing?.result).toBe("perfect");
+      expect(isInBounds(landing!)).toBe(true);
+      expect(landing!.x).toBeGreaterThan(-8.6);
+      const drawn = preview.preview!;
+      expect(Math.hypot(drawn.landing.x - landing!.x, drawn.landing.z - landing!.z)).toBeLessThan(0.25);
+      expect(drawn.inBounds).toBe(true);
+    }
+    // Ngắm đủ sâu thì đập hết lực bóng vẫn rơi đúng chỗ ngắm.
+    const deep = perform(byLabel("Đập bóng"), "set", { aim: { x: -8, z: 1 }, power: 0.8 });
+    expect(Math.hypot(deep.landing!.x + 8, deep.landing!.z - 1)).toBeLessThan(0.3);
+    expect(getSpeed(deep)).toBeGreaterThan(25);
   });
 
   it("đội đã chạm hai lần thì chỗ ngắm ở sân mình bị đưa sang sân đối phương, và bóng thật cũng bay sang", () => {
@@ -352,7 +429,7 @@ describe("ngắm bằng chuột", () => {
 });
 
 describe("đường bóng dự đoán", () => {
-  const BALL_SKILLS = SKILLS.filter(({ situation, kind }) => situation !== "holding" && kind !== "block");
+  const BALL_SKILLS = SKILLS.filter((skill) => skill.situation !== "holding" && skill.kind !== "block" && !isTossPlay(skill));
 
   it.each(BALL_SKILLS.map((skill) => [`${skill.situation} ${skill.label}`, skill] as const))("%s: thả đúng nhịp thì rơi đúng chỗ đã vẽ", (_name, skill) => {
     const { preview, landing, control } = perform(skill, getFeed(skill));
@@ -424,7 +501,8 @@ describe("đường bóng dự đoán", () => {
   });
 
   it("lăn chuột thêm bớt xoáy thì bóng vẫn rơi đúng chỗ ngắm", () => {
-    const [flat, curved] = [-1, 1].map((spin) => perform(byLabel("Đập bóng"), "set", { spin, power: 0.4 }));
+    // Lực nhẹ thì cú đập rơi đúng chỗ ngắm; mạnh hơn nữa thì nó được rơi sâu hơn để giữ tốc độ.
+    const [flat, curved] = [-1, 1].map((spin) => perform(byLabel("Đập bóng"), "set", { spin, power: 0.3 }));
     for (const { landing, preview } of [flat, curved]) expect(Math.hypot(landing!.x - preview.target.x, landing!.z - preview.target.z)).toBeLessThan(0.3);
     const [low, high] = [-1, 1].map((spin) => aimShot(byLabel("Đập bóng"), { x: 1, z: 0 }, { x: -6, z: 0 }, 0.4, 0, spin).topspin!);
     expect(high).toBeGreaterThan(low * 2);
@@ -502,13 +580,14 @@ describe("độ lệch của cú đánh thật", () => {
   it.each(["Đập bóng", "Đệm bóng", "Chuyền cao tay"])("%s: bóng thật bị rải tới đúng mép vòng sai số đã vẽ, không hơn không kém", (label) => {
     const { radius, moved } = measure(label);
     expect(radius).toBeGreaterThan(0.15);
-    expect(moved).toBeCloseTo(radius, 2);
+    // Cú đập mạnh còn được rơi sâu hơn để giữ tốc độ, nên chỗ rơi dời theo vòng lệch chỉ sát tới vài phân.
+    expect(moved).toBeCloseTo(radius, label === "Đập bóng" ? 1 : 2);
   });
 
   it("đánh hết lực thì bóng thật lệch xa gấp đôi so với lực 80%, kỹ thuật tốt thì lệch ít hơn", () => {
     const [steady, full, skilled] = [measure("Đập bóng", { power: 0.8 }), measure("Đập bóng", { power: 1 }), measure("Đập bóng", { power: 1, attributes: { technique: 1 } })];
     expect(full.moved).toBeGreaterThan(steady.moved * 1.8);
-    expect(full.moved).toBeCloseTo(full.radius, 2);
+    expect(full.moved).toBeCloseTo(full.radius, 1);
     expect(skilled.moved).toBeLessThan(full.moved * 0.9);
     expect(skilled.moved).toBeGreaterThan(steady.moved * 1.3);
   });
@@ -673,7 +752,7 @@ describe("lấy lực", () => {
 describe("vung tay theo lực", () => {
   /** Mỗi mức lực một giá trị: nhẹ, vừa, mạnh, tối đa. */
   const POWERS = [0.1, 0.45, 0.75, 1];
-  const BALL_SKILLS = SKILLS.filter(({ kind }) => kind !== "block" && kind !== "catch");
+  const BALL_SKILLS = SKILLS.filter((skill) => skill.kind !== "block" && skill.kind !== "catch" && !isTossPlay(skill));
   type Frame = { def: ClipDef | null; time: number; ease: Ease | null; x: number; z: number; yaw: number; isCharging: boolean; isHit: boolean };
 
   /** Ra đòn đúng nhịp với lực `power`, ghi lại từng bước vật lý: clip đang diễn, dáng vung tay và chỗ đứng. */
@@ -780,6 +859,86 @@ describe("vung tay theo lực", () => {
   });
 });
 
+describe("lao cứu bóng ở sau lưng", () => {
+  const DIVE = byLabel("Lao cứu bóng");
+  const swing = getSwing(DIVE, DIVE.clips[0]);
+  const reach = getReachPoint(swing, FACING_NET, false);
+
+  /**
+   * Bóng phát rơi xuống tầm lao ở sau lưng người chơi `behind` mét (âm là rơi phía trước, gần lưới hơn), lệch ngang
+   * `aside` mét, rồi bấm lao đúng nhịp.
+   */
+  const dive = (behind: number, aside = 0) => {
+    const session = createSession();
+    const { world, control, player, hits, run } = session;
+    control.isContextual = false;
+    control.aim = { x: -6, z: 0 };
+    world.feed("serve");
+    while (hits.length === 0) world.tick();
+    const { path } = predictFlight(world.ball);
+    const index = path.findIndex(({ y }, i) => i > 0 && y <= reach.y && path[i - 1].y > y);
+    const contactAt = world.now + index * FIXED_STEP;
+    const start = { x: path[index].x - behind, z: path[index].z - aside };
+    player.moveTo({ ...start, yaw: FACING_NET });
+    let found: ReturnType<typeof control.probe> = null;
+    const steps = [
+      { at: contactAt - swing.seconds - 0.2, run: () => { control.key = DIVE.key; control.press(DIVE.button); } },
+      {
+        at: contactAt - swing.seconds,
+        run: () => {
+          control.charge!.power = 0.6;
+          found = control.probe(DIVE);
+          control.release(DIVE.button);
+        },
+      },
+    ];
+    let turned = player.placement.yaw;
+    run(index * FIXED_STEP + 0.3, () => {
+      for (const step of steps) {
+        if (world.now < step.at) continue;
+        step.at = Infinity;
+        step.run();
+      }
+      if (hits.length < 2) turned = player.placement.yaw;
+    });
+    return { ...session, start, found: found as ReturnType<typeof control.probe>, turned, hit: hits.at(1) };
+  };
+
+  const getForward = () => Math.hypot(reach.x, reach.z);
+
+  it("bóng rơi sau lưng đúng tầm lao thì quay người lao về phía cuối sân và cứu được bóng", () => {
+    const { found, hit, player, start, turned } = dive(getForward());
+    expect(typeof found).toBe("object");
+    expect(hit?.kind).toBe("dive");
+    // Lúc chạm bóng người đã quay lưng về lưới và trườn về phía cuối sân.
+    expect(Math.cos(turned - FACING_NET)).toBeLessThan(-0.9);
+    expect(player.placement.x).toBeGreaterThan(start.x + 0.5);
+    // Bóng cứu lên vẫn bay về phía lưới theo hướng ngắm, không bay tiếp ra sau.
+    expect(hit!.outgoing.x).toBeLessThan(0);
+    expect(hit!.outgoing.y).toBeGreaterThan(0);
+  });
+
+  it("bóng rơi chéo sau lưng thì lao chéo theo đúng hướng bóng", () => {
+    const [behind, aside] = [getForward() * 0.7, getForward() * 0.7];
+    const { found, hit, player, start } = dive(behind, aside);
+    expect(typeof found).toBe("object");
+    expect(hit?.kind).toBe("dive");
+    expect(player.placement.x).toBeGreaterThan(start.x + 0.3);
+    expect(player.placement.z).toBeGreaterThan(start.z + 0.3);
+  });
+
+  it("bóng rơi phía trước thì vẫn lao về phía lưới như cũ; bóng rơi quá xa sau lưng thì lao hụt", () => {
+    const front = dive(-getForward());
+    expect(front.hit?.kind).toBe("dive");
+    expect(Math.cos(front.turned - FACING_NET)).toBeGreaterThan(0.9);
+    expect(front.player.placement.x).toBeLessThan(front.start.x - 0.5);
+
+    const far = dive(getForward() + DIVE.reach * HUMAN_ASSIST.reach + 1.5);
+    expect(far.found).toBe("far");
+    expect(far.hit).toBeUndefined();
+  });
+});
+
 describe("chọn đòn theo ngữ cảnh", () => {
   /** Đứng cách điểm rơi `aside` mét lúc bóng còn bay `remaining` giây nữa thì nút chính là đòn gì. */
   const suggest = (feed: FeedId, aside: number, remaining: number) => {
@@ -797,6 +956,18 @@ describe("chọn đòn theo ngữ cảnh", () => {
     expect(suggest("serve", 0.4, 0.8)).toBe("Đệm bóng");
     expect(suggest("set", 0.2, 1)).toBe("Chuyền cao tay");
     expect(suggest("serve", 3, 0.5)).toBe("Lao cứu bóng");
+  });
+
+  it("bóng sắp rơi sau lưng, chạy lùi không kịp thì nút chính cũng là lao", () => {
+    const { world, control, player, hits, run } = createSession();
+    world.feed("serve");
+    while (hits.length === 0) world.tick();
+    const { x, z } = world.landing!.point;
+    run(predictFlight(world.ball).path.length * FIXED_STEP - 0.5);
+    // Đứng gần lưới hơn điểm rơi 4 m: bóng bay qua đầu rồi rơi sau lưng, chạy lùi nửa giây không tới.
+    player.moveTo({ x: x - 4, z, yaw: FACING_NET });
+    run(0.06);
+    expect(control.getSkill("primary")!.label).toBe("Lao cứu bóng");
   });
 
   it("nhảy ở lưới khi bóng còn bên kia thì nút chính là chắn, bóng ở sân mình thì là đập", () => {
@@ -1032,11 +1203,16 @@ describe("thể lực", () => {
     expect(1 - control.stamina.value).toBeCloseTo(STAMINA_CONFIG.jump, 6);
     expect(STAMINA_CONFIG.jump).toBeGreaterThan(0.02);
 
-    expect(getHitCost("Đập bóng", 1)).toBeCloseTo(0.07, 6);
+    const { hit } = STAMINA_CONFIG;
+    expect(getHitCost("Đập bóng", 1)).toBeCloseTo(hit.spike, 6);
     // Đánh nhẹ thì tốn ít hơn: 40% phần cố định, phần còn lại theo lực.
-    expect(getHitCost("Đập bóng", 0.4)).toBeCloseTo(0.07 * 0.64, 6);
-    expect(getHitCost("Đệm bóng", 1)).toBeCloseTo(0.015, 6);
-    expect(getHitCost("Lao cứu bóng", 0.5)).toBeCloseTo(0.1 * 0.7, 6);
+    expect(getHitCost("Đập bóng", 0.4)).toBeCloseTo(hit.spike * 0.64, 6);
+    expect(getHitCost("Đệm bóng", 1)).toBeCloseTo(hit.receive, 6);
+    expect(getHitCost("Lao cứu bóng", 0.5)).toBeCloseTo(hit.dive * 0.7, 6);
+    // Lao cứu bóng là đòn tốn sức nhất, rồi tới đập; đệm và chuyền gần như không tốn.
+    expect(hit.dive).toBeGreaterThan(hit.spike);
+    expect(hit.spike).toBeGreaterThan(hit.receive * 3);
+    expect(hit.receive).toBeGreaterThan(hit.set);
   });
 
   it.each(["R", "Space", "T"] as const)("phát nhảy (%s) từ sát vạch cuối sân: đường ngắm lúc lấy lực trùng với đường sau khi tung, và bóng rơi đúng chỗ đã vẽ", (key) => {
@@ -1092,11 +1268,11 @@ describe("thể lực", () => {
       });
       return 1 - left;
     };
-    expect(serve(1)).toBeCloseTo(0.06, 6);
-    expect(serve(0.5)).toBeCloseTo(0.06 * 0.7, 6);
+    expect(serve(1)).toBeCloseTo(STAMINA_CONFIG.hit.serve, 6);
+    expect(serve(0.5)).toBeCloseTo(STAMINA_CONFIG.hit.serve * 0.7, 6);
   });
 
-  it("mệt thì chạy chậm hơn và nhảy thấp hơn, còn trên ngưỡng mệt thì chưa bị gì", () => {
+  it("thể lực vơi tới đâu thì chạy chậm và nhảy thấp tới đó: còn nửa thể lực thì đã chậm thấy rõ, cạn thì chậm gấp đôi chừng ấy", () => {
     const measure = (stamina: number) => {
       const { world, control, player, run } = createSession();
       // Giữ nguyên mức thể lực để độ mệt không đổi trong lúc đo.
@@ -1117,13 +1293,86 @@ describe("thể lực", () => {
       });
       return { speed, lift };
     };
-    const [fresh, rested, tired] = [1, 0.5, 0.05].map(measure);
-    expect(rested.speed).toBeCloseTo(fresh.speed, 3);
-    expect(rested.lift).toBeCloseTo(fresh.lift, 3);
-    expect(tired.speed).toBeLessThan(fresh.speed * 0.93);
-    expect(tired.speed).toBeGreaterThan(fresh.speed * 0.8);
-    expect(tired.lift).toBeLessThan(fresh.lift - 0.08);
-    expect(tired.lift).toBeGreaterThan(fresh.lift * 0.7);
+    const [fresh, half, tired] = [1, 0.5, 0].map(measure);
+    const { speed, jump } = STAMINA_CONFIG.tired;
+    expect(half.speed).toBeCloseTo(fresh.speed * (1 - speed / 2), 2);
+    expect(tired.speed).toBeCloseTo(fresh.speed * (1 - speed), 2);
+    expect(speed).toBeGreaterThanOrEqual(0.25);
+    // Độ cao nhảy theo bình phương thời gian trên không, nên giảm đúng theo tỉ lệ thể lực đã mất.
+    expect(half.lift).toBeCloseTo(fresh.lift * (1 - jump / 2), 2);
+    expect(tired.lift).toBeCloseTo(fresh.lift * (1 - jump), 2);
+  });
+
+  it("bóng đang trong cuộc thì chạy thường cũng hao, đứng yên không hồi; chạy nước rút hao nhanh gấp mấy lần; bóng chạm sàn là hết pha thì đầy lại", () => {
+    const { world, control, player, hits, run } = createSession();
+    // Đứng hẳn ra ngoài để không đụng vào quả bóng đối thủ đưa sang.
+    player.moveTo({ x: 6, z: 7, yaw: FACING_NET });
+    world.feed("free");
+    while (hits.length === 0) world.tick();
+    expect(world.isBallInPlay && !world.isBallDead).toBe(true);
+    const at = () => control.stamina.value;
+    let before = at();
+    run(0.4, () => world.steer(IDLE));
+    expect(at()).toBe(before);
+    let direction = 1;
+    const shuttle = (isSprinting: boolean) => () => {
+      if ((player.placement.z - 7) * direction > 0.8) direction *= -1;
+      world.steer({ ...IDLE, z: direction, isSprinting });
+    };
+    before = at();
+    run(0.5, shuttle(false));
+    const jog = before - at();
+    expect(jog).toBeGreaterThan(STAMINA_CONFIG.runPerSecond * 0.5 * 0.7);
+    expect(jog).toBeLessThanOrEqual(STAMINA_CONFIG.runPerSecond * 0.5 + 1e-9);
+    before = at();
+    run(0.5, shuttle(true));
+    expect(before - at()).toBeGreaterThan(jog * 3);
+    expect(world.isBallInPlay && !world.isBallDead).toBe(true);
+    expect(at()).toBeLessThan(1);
+    // Bóng rơi xuống sàn: hết pha.
+    run(6, () => world.steer(IDLE));
+    expect(world.ballMark).not.toBeNull();
+    expect(at()).toBe(1);
+  });
+
+  it("không có bóng trong cuộc thì chạy thường không hao, đứng nghỉ thì hồi dần", () => {
+    const { world, control, run } = createSession();
+    control.stamina.value = 0.5;
+    run(1, () => world.steer({ ...IDLE, z: 1 }));
+    expect(control.stamina.value).toBeGreaterThan(0.5);
+    const moving = control.stamina.value;
+    run(1, () => world.steer(IDLE));
+    expect(control.stamina.value - moving).toBeGreaterThan(moving - 0.5);
+  });
+
+  it("càng mệt thì phản xạ càng kém: bấm lệch 0,045 giây lúc khoẻ là hoàn hảo, lúc cạn thể lực chỉ còn là tốt", () => {
+    const pass = findSkill("ground", "primary", null)!;
+    const getResult = (stamina: number) => {
+      const { world, control, player, hits, run } = createSession();
+      // Đo riêng phần của thể lực: tắt phần nới mốc chấm nhịp dành cho người chơi.
+      Object.assign(control, { isContextual: false, isAssisted: false });
+      const hold = () => (control.stamina.value = stamina);
+      world.feed("serve");
+      while (hits.length === 0) world.tick();
+      const { path } = predictFlight(world.ball);
+      const { def, contact, seconds } = getSwing(pass, pass.clips[0]);
+      const reach = toCourt({ x: 0, z: 0, yaw: FACING_NET }, getTouchPoint(def, contact.by, contact.at));
+      const index = path.findIndex(({ y }, i) => i > 0 && y <= reach.y && path[i - 1].y > y);
+      player.moveTo({ x: path[index].x - reach.x, z: path[index].z - reach.z, yaw: FACING_NET });
+      run(index * FIXED_STEP - seconds + 0.045 - 0.2, hold);
+      control.press("primary");
+      run(0.2, hold);
+      control.release("primary");
+      hold();
+      const reflexes = control.reflexes;
+      run(1);
+      return { result: control.timing?.result, reflexes };
+    };
+    const [fresh, half, spent] = [1, 0.5, 0].map(getResult);
+    expect(fresh).toEqual({ result: "perfect", reflexes: 1 });
+    expect(half.reflexes).toBeCloseTo(1 - STAMINA_CONFIG.tired.reaction / 2, 6);
+    expect(spent.reflexes).toBeCloseTo(1 - STAMINA_CONFIG.tired.reaction, 6);
+    expect(spent.result).toBe("good");
   });
 
   it("bền sức hơn thì ra đòn tốn ít sức hơn và đứng nghỉ hồi nhanh hơn", () => {

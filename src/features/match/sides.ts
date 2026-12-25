@@ -1,7 +1,11 @@
 import type { Vector3 } from "three";
 import type { Placement } from "@/features/gameplay/placement";
 
-/** 0 là đội nhà ở nửa sân +X (gần camera), 1 là đội khách ở nửa sân -X. */
+/**
+ * 0 là đội ở nửa sân +X, 1 là đội ở nửa sân -X. Số đội và hệ trục sân không phụ thuộc ai đang ngồi trước máy:
+ * đấu với máy thì người chơi là đội 0; đấu qua mạng thì chủ phòng là đội 0, khách là đội 1 trên cả hai máy,
+ * mỗi máy chỉ đặt camera về phía đội của mình.
+ */
 export type TeamId = 0 | 1;
 export const TEAMS = [0, 1] as const;
 
@@ -20,4 +24,9 @@ export function turn(vector: Vector3, team: TeamId): Vector3 {
 
 export function turnPlacement({ x, z, yaw }: Placement, team: TeamId): Placement {
   return team === 0 ? { x, z, yaw } : { x: -x, z: -z, yaw: yaw + Math.PI };
+}
+
+/** Như `turn`, cho một điểm hay một hướng trên sàn. Trả về bản mới, không sửa `point`. */
+export function turnPoint<T extends { x: number; z: number }>(point: T, team: TeamId): T {
+  return team === 0 ? point : { ...point, x: -point.x, z: -point.z };
 }

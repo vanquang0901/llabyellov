@@ -21,8 +21,12 @@ const NET_GAP = { theirs: 1, spike: 2.5, ours: 0.55 };
 const STRAIGHT_PLAY = 0.5;
 const CROSS_MIN = 1.5;
 
-/** Bán kính lệch khi chạm đúng nhịp, lực vừa phải, chỉ số trung bình; mét. */
-const SCATTER: Record<HitKind, number> = { serve: 0.42, spike: 0.45, tip: 0.3, set: 0.2, receive: 0.35, dive: 0.7, block: 0, catch: 0 };
+/**
+ * Bán kính lệch khi chạm đúng nhịp, lực vừa phải, chỉ số trung bình; mét. Không cú nào chính xác tuyệt đối:
+ * chuyền, đỡ, phát hay đập chuẩn đến mấy thì bóng vẫn rơi lệch chỗ ngắm tới nửa mét. Cú chắn có độ lệch
+ * riêng, tính theo lực của cú đập tới (xem `BLOCK_REBOUND`).
+ */
+const SCATTER: Record<HitKind, number> = { serve: 0.5, spike: 0.5, tip: 0.4, set: 0.5, receive: 0.5, dive: 0.7, block: 0, catch: 0 };
 const GRADE_SCATTER: Record<Grade, number> = { perfect: 1, good: 1.5, early: 2.2, late: 2.2 };
 const LANE_SCATTER = { cross: 1, straight: 0.85, line: 1.25 };
 
@@ -79,7 +83,10 @@ export function getScatterRadius({ kind, lane }: Skill, { power, grade, modifier
 export function scatterShot(shot: Shot, radius: number, random: () => number): Shot {
   const [angle, distance] = [random() * 2 * Math.PI, radius * Math.sqrt(random())];
   const x = shot.to[0] + Math.cos(angle) * distance;
-  return { ...shot, to: [shot.to[0] < -NET_GAP.theirs ? Math.min(x, -NET_GAP.theirs) : x, shot.to[1] + Math.sin(angle) * distance] };
+  const to: Shot["to"] = [shot.to[0] < -NET_GAP.theirs ? Math.min(x, -NET_GAP.theirs) : x, shot.to[1] + Math.sin(angle) * distance];
+  // Chỗ rơi sâu nhất của cú đập mạnh lệch theo đúng chừng đó, để hướng bóng không đổi.
+  const deepTo: Shot["deepTo"] = shot.deepTo && [shot.deepTo[0] + to[0] - shot.to[0], shot.deepTo[1] + to[1] - shot.to[1]];
+  return { ...shot, to, deepTo };
 }
 
 const SAMPLES = Array.from({ length: 40 }, (_, i) => {

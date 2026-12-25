@@ -9,8 +9,10 @@ import { createVfx } from "@/features/vfx/create-vfx";
 import type { VfxFrame } from "@/features/vfx/events";
 import { createAthleteCast } from "@/features/gameplay/athlete-cast";
 import { createBallEffects } from "@/features/gameplay/ball-effects";
+import { getMarkFacing, type BallMark, type MarkFacing } from "@/features/gameplay/ball-mark";
 import { createBallView } from "@/features/gameplay/ball-view";
 import { CAMERA_IDS, CAMERA_MODES, DEFAULT_CAMERA, getCameraShot, type CameraModeId } from "./camera-modes";
+import type { CoachState } from "./coach";
 import type { ExperimentId } from "./experiment-list";
 import { FEEDS, type FeedId } from "./feeds";
 import { getIdentities } from "./identities";
@@ -46,8 +48,14 @@ export type Hud = {
   lastTouch: TouchEvent | null;
   /** Chỉ có trong khoảng thời gian điểm rơi còn được phép nhìn thấy. */
   landsInBounds: boolean | null;
+  /** Vệt bóng của quả vừa rơi, có tới khi có cú đánh hay quả bóng mới. */
+  ballMark: BallMark | null;
+  /** Trục sân mà camera đang nhìn dọc theo, để khung soi vệt bóng xoay cùng chiều với hình trên sân. */
+  markFacing: MarkFacing;
   play: PlayState;
   feedback: Feedback | null;
+  /** Bài đang tập và số liệu của nó; null khi không tập bài nào. */
+  coach: CoachState | null;
 };
 /** Những thứ người chơi đổi được cả bằng phím lẫn bằng nút trên màn hình. */
 export type PlaygroundView = { isPaused: boolean; camera: CameraModeId };
@@ -135,6 +143,7 @@ export function createPlayground(container: HTMLElement, { fontFamily }: { fontF
   // ───── Bảng số liệu ─────
   let hud: Hud;
   let hudAt = 0;
+  const gaze = new Vector3();
   const publishHud = () => {
     const { action, player, ball: simulation, lastTouch, visibleLanding, bounceHeight } = world;
     const clip = player.current;
@@ -152,8 +161,11 @@ export function createPlayground(container: HTMLElement, { fontFamily }: { fontF
       bounceHeight,
       lastTouch,
       landsInBounds: visibleLanding?.inBounds ?? null,
+      ballMark: world.ballMark,
+      markFacing: getMarkFacing(stage.camera.getWorldDirection(gaze)),
       play: control.getState(),
       feedback,
+      coach: world.coach.state,
     };
     listeners.forEach((listener) => listener());
   };
@@ -241,6 +253,7 @@ export function createPlayground(container: HTMLElement, { fontFamily }: { fontF
     world.setBodies(views.flatMap(({ colliders }, i) => (world.isShown(world.actors[i]) ? colliders : [])));
     placeBall(delta);
     effects.showLanding(world.visibleLanding);
+    effects.showMark(world.ballMark, world.now, stage.camera.position);
     if (isWarmingUp) effects.warmUp();
     else if (framesDrawn === 1) effects.endWarmUp();
     framesDrawn++;
@@ -251,7 +264,7 @@ export function createPlayground(container: HTMLElement, { fontFamily }: { fontF
 
     const now = performance.now();
     // Lời báo canh giờ và thanh lực phải hiện ngay, còn các con số thì cập nhật thưa cho dễ đọc.
-    const hasNews = hud.play.timing !== control.timing || hud.feedback !== feedback || hud.play.charge?.power !== control.charge?.power;
+    const hasNews = hud.play.timing !== control.timing || hud.feedback !== feedback || hud.play.charge?.power !== control.charge?.power || hud.coach !== world.coach.state;
     if (now - hudAt > HUD_INTERVAL_MS || hasNews || view.isPaused) {
       hudAt = now;
       publishHud();
@@ -277,6 +290,14 @@ export function createPlayground(container: HTMLElement, { fontFamily }: { fontF
     /** Giữ vệt của lần thử trước để so hai đường bóng với nhau. */
     runExperiment: (id: ExperimentId) => perform(() => world.runExperiment(id)),
     feed: (id: FeedId) => perform(() => world.feed(id)),
+    /** Vào một bài tập: bóng được giao liên tục cho đúng đòn đó và từng lần được chấm. */
+    startExercise(id: string) {
+      effects.clear();
+      vfx.clear();
+      perform(() => world.startExercise(id));
+    },
+    stopExercise: () => perform(() => world.stopExercise()),
+    nextBall: () => perform(() => world.nextBall()),
     reset() {
       effects.clear();
       vfx.clear();

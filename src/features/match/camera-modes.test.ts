@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { fitFov } from "@/features/arena/fit-fov";
-import { getPanelInset, getPortraitShot } from "./camera-modes";
+import { CAMERA_IDS, getCameraShot, getPanelInset, getPortraitShot, turnShot } from "./camera-modes";
 
 /** Khung hình rộng, không có gì che. */
 const OPEN = { aspect: 16 / 9, inset: 0 };
@@ -89,6 +89,32 @@ describe("cận cảnh nhân vật ở màn hình thiết lập", () => {
   it("không có gì che thì nhân vật nằm giữa màn hình", () => {
     const shot = getPortraitShot({ x: 3, z: 1 }, OPEN);
     expect(projectX(shot, [3, 1.25, 1], 1920, 1080)).toBeCloseTo(960, 6);
+  });
+});
+
+describe("góc máy của đội đứng ở nửa sân -X", () => {
+  it("đội 0 thì giữ nguyên góc máy", () => {
+    const shot = getCameraShot("baseline", { x: 6, z: 1 });
+    expect(turnShot(shot, 0)).toBe(shot);
+  });
+
+  it.each(CAMERA_IDS)("góc %s: đội 1 nhìn sân từ phía mình y như đội 0 nhìn từ phía đội 0", (mode) => {
+    // Người đứng ở (6; 1) trong hệ trục của đội mình thì với đội 1 là (-6; -1) trên sân.
+    const spot = { x: 6, z: 1 };
+    const [own, turned] = [getCameraShot(mode, spot), turnShot(getCameraShot(mode, spot), 1)];
+    expect(turned.position[0]).toBeCloseTo(-own.position[0], 9);
+    expect(turned.position[1]).toBe(own.position[1]);
+    expect(turned.position[2]).toBeCloseTo(-own.position[2], 9);
+    expect(turned.fov).toBe(own.fov);
+    for (const [x, y, z] of [[6, 1, 1], [0, 2.43, 4.5], [-9, 0, -4.5]] as const) {
+      expect(projectX(turned, [-x, y, -z], 1600, 900)).toBeCloseTo(projectX(own, [x, y, z], 1600, 900), 6);
+    }
+  });
+
+  it("góc sau sân của đội 1 đứng sau vạch cuối sân phía -X và nhìn về lưới", () => {
+    const { position, target } = turnShot(getCameraShot("baseline", { x: 6, z: 0 }), 1);
+    expect(position[0]).toBeLessThan(-12);
+    expect(target[0]).toBeGreaterThan(position[0]);
   });
 });
 

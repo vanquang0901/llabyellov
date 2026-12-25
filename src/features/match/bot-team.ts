@@ -184,7 +184,9 @@ export class BotTeam {
   private notice(flight: Flight, now: number) {
     const isOurs = flight.hitter?.team === this.team && flight.kind !== "rebound";
     this.seenFlight = flight.id;
-    this.planAt = now + this.traits.reaction * (isOurs ? TEAM_REACTION : 0.85 + 0.3 * this.random());
+    // Cả đội càng mệt thì càng chậm nhận ra đường bóng.
+    const reflexes = this.bots.reduce((sum, { athlete }) => sum + athlete.control.reflexes, 0) / this.bots.length;
+    this.planAt = now + (this.traits.reaction / reflexes) * (isOurs ? TEAM_REACTION : 0.85 + 0.3 * this.random());
     this.calledHuman = null;
     this.leaves = this.judgeOut(flight);
   }

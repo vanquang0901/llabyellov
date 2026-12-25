@@ -4,7 +4,7 @@ import { FIXED_STEP } from "@/features/ball/ball-simulation";
 import type { ClipDef } from "@/features/player/clip-types";
 import { CLIPS, getClip } from "@/features/player/clips";
 import { BONE_NAMES, createBones } from "@/features/player/skeleton";
-import { ActorMotion } from "@/features/gameplay/actor-motion";
+import { ActorMotion, BOUNDS } from "@/features/gameplay/actor-motion";
 import { getAnimation, getRootMotion, getSolver } from "@/features/gameplay/clip-library";
 import { compose, FACING_NET, toCourt } from "@/features/gameplay/placement";
 import type { VfxActor } from "./events";
@@ -302,7 +302,9 @@ describe("đi lại tự do", () => {
   });
 
   it("chạy tại chỗ khi vướng biên không kéo lê giày", () => {
-    const { log } = senseFreePlay(() => [5, 0], 4);
-    expect(only(log, "slide").filter(({ time }) => time > 1.6)).toEqual([]);
+    // Chạy 5 m/s từ chỗ đứng ban đầu tới mép vùng đi lại, cộng nửa giây lấy đà và hãm.
+    const pinnedAt = (BOUNDS.maxX - new ActorMotion().placement.x) / 5 + 0.5;
+    const { log } = senseFreePlay(() => [5, 0], pinnedAt + 2.4);
+    expect(only(log, "slide").filter(({ time }) => time > pinnedAt)).toEqual([]);
   });
 });

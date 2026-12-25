@@ -9,10 +9,12 @@ import { LANDING_HINT_SECONDS, type BallHit, type Duty } from "@/features/gamepl
 import { predictFlight, predictLaunch, type Landing } from "@/features/gameplay/flight-path";
 import type { Stick } from "@/features/gameplay/input/controllable";
 import { FACING_NET, toCourt } from "@/features/gameplay/placement";
+import { SERVE_TAKEOFF_X } from "@/features/gameplay/player-control";
 import { planShot } from "@/features/gameplay/shot";
 import type { ContactBy, Shot } from "@/features/player/clip-types";
 import { getClip } from "@/features/player/clips";
 import { getContactPoint } from "@/features/player/solve-pose";
+import { adoptBallMark, readBallMark, type BallMark, type MarkSpot } from "@/features/gameplay/ball-mark";
 import type { BallContactEvent, HitEvent, HitKind } from "@/features/vfx/events";
 import { seededRandom } from "@/lib/random";
 import { Athlete } from "./athlete";
@@ -21,8 +23,9 @@ import { BotTeam } from "./bot-team";
 import { getDefenceSpot, getReceiveSpot, getSlot, isFrontRow, type Spot } from "./formation";
 import type { Member, TeamSize } from "./lineup";
 import { Scoreboard, type MatchFormat, type PointResult, type Score } from "./match-rules";
+import { createStats, type PlayerStats } from "./match-stats";
 import { RallyRules, type PointReason, type Verdict } from "./rally-rules";
-import { getOpponent, getSide, TEAMS, turn, type TeamId } from "./sides";
+import { getOpponent, getSide, TEAMS, turn, turnPoint, type TeamId } from "./sides";
 
 /** Sau khi chạm bóng, thân người chưa được tính là vật cản để bóng không dội lại lần hai. */
 const RELEASE_SECONDS = 0.25;
@@ -37,6 +40,8 @@ const SERVE_SPOT: Spot = { x: 11.5, z: -1.8 };
 const REMOTE_SETUP_SECONDS = 3.4;
 /** Bóng đã chạm sàn lâu thế này mà đầu bên kia chưa phán quyết thì tin đã thất lạc, bên này tự quyết. */
 const STALE_SECONDS = 3;
+/** Vệt bóng do máy bên kia gửi sang chờ quả bóng ở máy này chạm sàn lâu nhất chừng này giây rồi cũng hiện. */
+const MARK_WAIT_SECONDS = 0.6;
 /** Người phát không được giẫm lên vạch cuối sân trước khi tung bóng. */
 const SERVE_MIN_X = 9.25;
 /** Hai người chắn cách nhau không quá chừng này thì tính là chắn cùng nhau. */
@@ -76,7 +81,8 @@ export type Flight = {
   owner: TeamId;
 };
 
-export type PointEvent = { winner: TeamId; reason: PointReason; result: PointResult; scorer: Athlete | null };
+/** `scorer` là người ghi điểm; `culprit` là người mắc lỗi làm đội mình mất điểm, null khi không quy được cho ai. */
+export type PointEvent = { winner: TeamId; reason: PointReason; result: PointResult; scorer: Athlete | null; culprit: Athlete | null };
 
 export type MatchOptions = {
   format: MatchFormat;
@@ -88,11 +94,11 @@ export type MatchOptions = {
   netHeight?: number;
   /** Quá thời gian này chưa phát thì mất điểm; null là không giới hạn. */
   serveSeconds?: number | null;
-  /** Đội do máy tính ở đầu bên kia đường mạng điều khiển. */
+  /** Đội do máy tính ở đầu bên kia đường mạng điều khiển. Hai máy dùng chung số đội, nên máy này là đội còn lại. */
   remote?: TeamId | null;
 };
 
-/** Cầu nối sang đầu bên kia khi đấu qua mạng. Mọi toạ độ đều theo hệ trục sân của máy này. */
+/** Cầu nối sang đầu bên kia khi đấu qua mạng. Mọi toạ độ đều theo hệ trục sân, chung cho cả hai máy. */
 export interface MatchLink {
   /** Chạy một lần mỗi bước, thay cho phần điều khiển của đội ở xa. */
   tick(): void;
@@ -110,7 +116,7 @@ export interface MatchLink {
 export class MatchWorld {
   readonly config: BallConfig = { ...BALL_CONFIG };
   readonly ball: BallSimulation;
-  /** Quả bóng nhìn từ phía từng đội. */
+  /** Quả bóng theo hệ trục riêng của từng đội. Bóng thật (`ball`) luôn tính theo hệ trục sân. */
   readonly balls: readonly [{ position: Vector3; velocity: Vector3 }, { position: Vector3; velocity: Vector3 }];
   readonly teams: readonly [Athlete[], Athlete[]];
   readonly athletes: Athlete[];
@@ -130,6 +136,10 @@ export class MatchWorld {
   /** Pha bóng đã ngã ngũ: bóng còn nảy nhưng không ai đánh được nữa. */
   isBallDead = true;
   landedAt = -Infinity;
+  /** Vệt bóng của pha vừa xong, giữ trên sàn tới lượt phát sau để hai đội xem bóng trong hay ngoài. */
+  ballMark: BallMark | null = null;
+  /** Vệt máy bên kia gửi kèm phán quyết, chưa hiện vì quả bóng ở máy này còn chưa chạm sàn. */
+  private awaitedMark: { mark: BallMark; until: number } | null = null;
   /** Tăng mỗi khi bóng bắt đầu một đường bay mới, để hiệu ứng cắt vệt cũ. */
   launches = 0;
   lastPoint: PointEvent | null = null;
@@ -137,7 +147,14 @@ export class MatchWorld {
   ballRate = 1;
   /** Pha bóng thứ mấy của trận, để hai đầu mạng biết đang nói về cùng một pha. */
   rallyIndex = 0;
+  /**
+   * Đường bóng trước đã bay được bao nhiêu bước thì bị cú chạm gần nhất cắt ngang. Hai máy tính cùng một đường
+   * bóng nên con số này là đồng hồ chung: hai người cùng với tới một quả bóng thì ai có số nhỏ hơn là chạm trước.
+   */
+  interruptedSteps = 0;
   link: MatchLink | null = null;
+  /** Thành tích của người ngồi trước máy trong trận này, tính trên những gì họ tự tay đánh. */
+  readonly stats: PlayerStats = createStats();
 
   /** `isLegal` là false khi chính cú chạm này là lỗi. */
   onHit: ((hit: HitEvent, athlete: Athlete, isLegal: boolean) => void) | null = null;
@@ -168,6 +185,11 @@ export class MatchWorld {
   private cheers: { athlete: Athlete; kind: Reaction; at: number }[] = [];
   /** Người chơi đang giữ phím đi lại hoặc cúi người. */
   private isSteering = false;
+  /**
+   * Người mà cú chạm gần nhất của họ trong pha bóng này là do người chơi tự tay đánh. Người chơi có thể đã đổi sang
+   * điều khiển người khác trước khi bóng rơi, nên điểm và lỗi tính theo người này chứ không theo `human`.
+   */
+  private humanHitter: Athlete | null = null;
   private readonly mirrored = { position: new Vector3(), velocity: new Vector3() };
 
   constructor({ format, lineups, levels, seed, firstServer = 0, netHeight = 2.43, serveSeconds = null, remote = null }: MatchOptions) {
@@ -182,7 +204,8 @@ export class MatchWorld {
     const recruit = (team: TeamId) => lineups[team].map((member, order) => new Athlete(this, team, order, member));
     this.teams = [recruit(0), recruit(1)];
     this.athletes = this.teams.flat();
-    this.human = this.athletes.find(({ member }) => member.isHuman) ?? null;
+    // Đấu qua mạng thì đội hình nào cũng có một người chơi; người của máy này là người thuộc đội không ở xa.
+    this.human = this.athletes.find(({ member, team }) => member.isHuman && team !== remote) ?? null;
     if (this.human) Object.assign(this.human.control, { isContextual: true, isAssisted: true });
     this.bots = TEAMS.filter((team) => team !== remote).map((team) => new BotTeam(this, team, levels[team], seededRandom(seed + team)));
     this.athletes.forEach(({ control }, i) => (control.random = seededRandom(seed * 31 + i)));
@@ -269,7 +292,7 @@ export class MatchWorld {
 
   // ───── Người chơi ─────
 
-  /** Hướng đi người chơi đang giữ. Lúc về đội hình thì máy dẫn đường cho tới khi họ tự đi. */
+  /** Hướng đi người chơi đang giữ, theo hệ trục sân. Lúc về đội hình thì máy dẫn đường cho tới khi họ tự đi. */
   steer(stick: Stick) {
     const { human } = this;
     if (!human) return;
@@ -278,7 +301,7 @@ export class MatchWorld {
     // Cúi người không phải là đi nên không tự cắt được động tác cảm xúc.
     if (stick.isCrouching && human.motion.isReacting) human.motion.release(this.now);
     const isGuided = this.phase === "setup" && this.humanTeam?.isHumanGuided;
-    human.control.move(isGuided ? { x: 0, z: 0, isSprinting: false, isCrouching: stick.isCrouching } : stick);
+    human.control.move(isGuided ? { x: 0, z: 0, isSprinting: false, isCrouching: stick.isCrouching } : turnPoint(stick, human.team));
   }
 
   /** Người chơi muốn tự đi. Hết giờ mà còn chưa ra sau vạch phát bóng thì máy đưa ra đó đã. */
@@ -333,10 +356,14 @@ export class MatchWorld {
     this.advance(now);
     for (const bots of this.bots) bots.think();
     if (this.cheers.length > 0) this.cheer(now);
-    for (const { team, control, motion } of this.athletes) {
+    // Hai người hai đội cùng với tới bóng trong một bước thì người ở bên lưới đang có bóng chạm trước.
+    const near = getSide(this.ball.position.x);
+    for (const team of [near, getOpponent(near)]) {
       if (!this.isLocal(team)) continue;
-      control.tick(now);
-      motion.update(now, FIXED_STEP);
+      for (const { control, motion } of this.teams[team]) {
+        control.tick(now);
+        motion.update(now, FIXED_STEP);
+      }
     }
     this.link?.tick();
     this.keepServerBehindLine();
@@ -349,6 +376,7 @@ export class MatchWorld {
     this.ticks++;
     if (this.deflectedBy) this.trackRebound(this.deflectedBy);
     if (this.unclaimed && now > this.unclaimed.at + STALE_SECONDS) this.decide(this.unclaimed.verdict);
+    if (this.awaitedMark && now >= this.awaitedMark.until) this.showAwaitedMark();
   }
 
   private stepBall() {
@@ -388,6 +416,27 @@ export class MatchWorld {
   // ───── Nhịp trận đấu ─────
 
   /** Bóng chết: không ai chạm hay ghi điểm được nữa cho tới quả phát sau. */
+  /** Người của đội thua đã mắc lỗi: người chạm bóng sau cùng, hoặc người phát khi bóng còn chưa được phát đi. */
+  private getCulprit(loser: TeamId) {
+    const { rally, flight, server } = this;
+    if (rally.team === null) return server.team === loser ? server : null;
+    if (rally.team !== loser) return null;
+    if (rally.athlete !== null) return this.teams[loser].find(({ order }) => order === rally.athlete) ?? null;
+    // Sau cú chắn thì luật không ghi tên người chạm; bóng tự bật vào người thì không ai ra đòn cả.
+    return rally.lastKind !== "body" && flight?.hitter?.team === loser ? flight.hitter : null;
+  }
+
+  private clearMark() {
+    this.ballMark = null;
+    this.awaitedMark = null;
+  }
+
+  private showAwaitedMark() {
+    if (!this.awaitedMark) return;
+    this.ballMark = { ...this.awaitedMark.mark, at: this.now };
+    this.awaitedMark = null;
+  }
+
   private stopPlay() {
     this.isBallDead = true;
     this.unclaimed = null;
@@ -397,6 +446,7 @@ export class MatchWorld {
   private enter(phase: Phase) {
     this.phase = phase;
     this.phaseAt = this.now;
+    if (phase === "serving") this.clearMark();
     this.onPhase?.(phase);
   }
 
@@ -481,6 +531,7 @@ export class MatchWorld {
     this.stopPlay();
     this.endCheers();
     this.flight = null;
+    this.humanHitter = null;
     this.rallyIndex++;
     for (const athlete of this.athletes) {
       athlete.slot = getSlot(athlete.order, rotations[athlete.team], this.size);
@@ -499,9 +550,15 @@ export class MatchWorld {
   }
 
   private keepServerBehindLine() {
-    if (this.phase !== "serving" || !this.carrier || !this.isLocal(this.carrier.team)) return;
-    const { placement } = this.carrier.motion;
-    if (!this.carrier.control.isServing) placement.x = Math.max(SERVE_MIN_X, placement.x);
+    if (this.phase !== "serving") return;
+    const { carrier, flight } = this;
+    if (carrier) {
+      if (this.isLocal(carrier.team) && !carrier.control.isServing) carrier.motion.placement.x = Math.max(SERVE_MIN_X, carrier.motion.placement.x);
+      return;
+    }
+    // Tự tung bóng rồi chạy đà: chân chưa rời sàn thì chưa được bước qua vạch cuối sân.
+    const tosser = flight?.kind === "toss" ? flight.hitter : null;
+    if (tosser && this.isLocal(tosser.team) && tosser.control.isRunningUp) tosser.motion.placement.x = Math.max(SERVE_TAKEOFF_X, tosser.motion.placement.x);
   }
 
   /** Bóng đang nằm ở tay nào của người phát. */
@@ -535,6 +592,7 @@ export class MatchWorld {
 
   private track({ owner, ...flight }: Pick<Flight, "hitter" | "kind" | "hintFrom"> & { owner?: TeamId }) {
     const { path, landing } = predictFlight(this.ball);
+    this.interruptedSteps = this.flight ? this.ballSteps - this.flight.startStep : 0;
     this.flight = {
       ...flight, landing, startStep: this.ballSteps,
       id: ++this.flightCount,
@@ -551,6 +609,8 @@ export class MatchWorld {
     this.isBallDead = false;
     this.deflectedBy = null;
     this.unclaimed = null;
+    // Bóng ở máy này đã chạm sàn nhưng bên kia báo là họ cứu được: vệt vừa rồi không có thật.
+    this.clearMark();
     this.ballRate = 1;
     this.launches++;
     this.syncMirror();
@@ -601,6 +661,11 @@ export class MatchWorld {
     this.launch(launch, { hitter: athlete, kind: hit.kind, owner });
     if (this.phase === "serving" || this.phase === "setup") this.enter("rally");
     const verdict = this.rally.hit(athlete.team, athlete.order, hit.kind);
+    if (athlete === this.human) {
+      this.humanHitter = athlete;
+      if (verdict === null) this.stats.touches++;
+      if (verdict === null && hit.grade === "perfect") this.stats.perfects++;
+    } else if (athlete === this.humanHitter) this.humanHitter = null;
     this.onHit?.(hit, athlete, verdict === null);
     return verdict;
   }
@@ -636,7 +701,11 @@ export class MatchWorld {
 
   private handleContact({ surface, point, speed, ...contact }: BallContact) {
     const isLanding = surface === "floor" && !this.isBallDead;
-    if (isLanding) this.landedAt = this.now;
+    if (isLanding) {
+      this.landedAt = this.now;
+      this.ballMark = readBallMark(point, this.now);
+    }
+    if (surface === "floor") this.showAwaitedMark();
     this.onContact?.({ surface, point, speed, inBounds: contact.inBounds, isLanding });
     if (surface === "player") this.onBodyHit?.(point, this.incoming);
     if (this.isBallDead) return;
@@ -662,12 +731,29 @@ export class MatchWorld {
     this.applyVerdict(verdict);
   }
 
-  applyVerdict({ winner, reason }: Verdict) {
+  /**
+   * `mark` chỉ có khi phán quyết đến từ máy bên kia: vệt bóng của họ (null là pha đó không có vệt) thay cho
+   * vệt máy này tự tính, để hai đội xem cùng một vệt. Bóng ở đây chưa chạm sàn thì chờ nó chạm rồi mới hiện.
+   */
+  applyVerdict({ winner, reason }: Verdict, mark?: MarkSpot | null) {
+    if (mark !== undefined) {
+      const landedAt = this.ballMark?.at;
+      this.clearMark();
+      if (mark && landedAt !== undefined) this.ballMark = adoptBallMark(mark, landedAt);
+      else if (mark) this.awaitedMark = { mark: adoptBallMark(mark, this.now), until: this.now + MARK_WAIT_SECONDS };
+    }
     const isEarned = reason === "kill" || reason === "ace" || reason === "block";
     this.stopPlay();
     this.carrier = null;
     const scorer = isEarned ? (this.flight?.hitter ?? null) : null;
-    this.lastPoint = { winner, reason, scorer, result: this.scoreboard.award(winner) };
+    const culprit = isEarned ? null : this.getCulprit(getOpponent(winner));
+    // Bóng chưa được phát đi mà đã mất điểm (tung hỏng, quá giờ) thì lỗi thuộc về người chơi nếu họ đang cầm bóng phát.
+    const isOwn = (athlete: Athlete | null) => athlete !== null && (athlete === this.humanHitter || (this.rally.team === null && athlete === this.human));
+    if (isOwn(scorer)) this.stats[reason === "ace" ? "aces" : reason === "block" ? "blocks" : "kills"]++;
+    if (isOwn(culprit)) this.stats.faults++;
+    this.lastPoint = { winner, reason, scorer, culprit, result: this.scoreboard.award(winner) };
+    // Có đội ghi điểm là mọi người lấy lại đủ thể lực cho pha sau.
+    for (const { control } of this.athletes) control.stamina.reset();
     this.enter("point");
     this.startCheers(this.lastPoint);
     this.onPoint?.(this.lastPoint);

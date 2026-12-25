@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AVERAGE_ATTRIBUTES } from "@/features/gameplay/attributes";
-import { DEFAULT_LOOKS, KIT_COLORS } from "@/features/player/look";
+import { DEFAULT_LOOKS, getColorDistance, KIT_COLORS } from "@/features/player/look";
 import { seededRandom } from "@/lib/random";
+import { getWornKits, type Kits } from "../create-match";
 import { buildLineup } from "../lineup";
 import type { MatchRelay } from "./match-relay";
 import { PROTOCOL, type NetMessage, type Rules } from "./messages";
@@ -90,7 +91,7 @@ describe("phòng đấu", () => {
     for (let i = 0; i < 50; i++) expect(createRoomCode()).toMatch(CODE_PATTERN);
   });
 
-  it("ghép hai người, cùng luật và đội hình đối xứng", () => {
+  it("ghép hai người vào cùng một trận: cùng luật, cùng đội hình, cùng đội phát trước, chỉ khác đội của mỗi máy", () => {
     const hub = createHub();
     const host = enter(hub.join(), RULES, 1);
     vi.advanceTimersByTime(500);
@@ -100,21 +101,35 @@ describe("phòng đấu", () => {
     expect(host.begins).toHaveLength(1);
     expect(guest.begins).toHaveLength(1);
     expect(guest.begins[0].rules).toEqual(RULES);
-    expect(guest.begins[0].lineups).toEqual([...host.begins[0].lineups].reverse());
-    expect(guest.begins[0].firstServer).toBe(1 - host.begins[0].firstServer);
+    expect(guest.begins[0]).toEqual({ ...host.begins[0], team: 1 });
+    expect(host.begins[0].team).toBe(0);
   });
 
-  it("ngoại hình và đồng phục của mỗi bên sang tới bên kia nguyên vẹn, đội mình luôn đứng trước", () => {
+  it("ngoại hình và đồng phục của mỗi bên sang tới bên kia nguyên vẹn, chủ phòng là đội 0 trên cả hai máy", () => {
     const hub = createHub();
     const host = enter(hub.join(), RULES, 1);
     const guest = enter(hub.join(), null, 2);
     vi.advanceTimersByTime(1500);
-    const [own, peer] = [getSquad(1, RULES.size), getSquad(2, RULES.size)];
-    expect(host.begins[0]).toMatchObject({ lineups: [own.lineup, peer.lineup], kits: [own.kit, peer.kit] });
-    expect(guest.begins[0]).toMatchObject({ lineups: [peer.lineup, own.lineup], kits: [peer.kit, own.kit] });
-    // Mỗi đội theo nhân vật của người chơi đội đó: chủ phòng toàn nam, khách toàn nữ.
-    expect(new Set(guest.begins[0].lineups[1].map(({ look }) => look.body))).toEqual(new Set(["male"]));
-    expect(new Set(host.begins[0].lineups[1].map(({ look }) => look.body))).toEqual(new Set(["female"]));
+    const [hostSquad, guestSquad] = [getSquad(1, RULES.size), getSquad(2, RULES.size)];
+    for (const { begins } of [host, guest]) {
+      expect(begins[0]).toMatchObject({ lineups: [hostSquad.lineup, guestSquad.lineup], kits: [hostSquad.kit, guestSquad.kit] });
+      // Mỗi đội theo nhân vật của người chơi đội đó: chủ phòng toàn nam, khách toàn nữ.
+      expect(new Set(begins[0].lineups[0].map(({ look }) => look.body))).toEqual(new Set(["male"]));
+      expect(new Set(begins[0].lineups[1].map(({ look }) => look.body))).toEqual(new Set(["female"]));
+    }
+  });
+
+  it.each(KIT_COLORS)("hai người cùng chọn áo $label thì hai máy vẫn thấy cùng một màu áo: chủ phòng giữ bộ đã chọn, khách đổi sang bộ khác hẳn", ({ kit }) => {
+    const hub = createHub();
+    const squad = (seed: number, size: Rules["size"]) => ({ ...getSquad(seed, size), kit });
+    const [hostRoom, guestRoom] = [new Room({ code: "ABCDEF", transport: hub.join(), rules: RULES }), new Room({ code: "ABCDEF", transport: hub.join(), rules: null })];
+    const worn: Kits[] = [];
+    hostRoom.open({ getSquad: ({ size }) => squad(1, size), onBegin: ({ kits }) => (worn[0] = getWornKits(kits)) });
+    guestRoom.open({ getSquad: ({ size }) => squad(2, size), onBegin: ({ kits }) => (worn[1] = getWornKits(kits)) });
+    vi.advanceTimersByTime(1500);
+    expect(worn[1]).toEqual(worn[0]);
+    expect(worn[0][0]).toEqual(kit);
+    expect(getColorDistance(worn[0][0].jersey, worn[0][1].jersey)).toBeGreaterThanOrEqual(230);
   });
 
   it("khách vào trước chủ phòng vẫn ghép được", () => {
@@ -188,7 +203,7 @@ describe("phòng đấu", () => {
     expect(host.begins).toHaveLength(2);
     expect(guest.begins).toHaveLength(2);
     expect(host.begins[1].firstServer).toBe(1 - host.begins[0].firstServer);
-    expect(guest.begins[1].firstServer).toBe(1 - host.begins[1].firstServer);
+    expect(guest.begins[1].firstServer).toBe(host.begins[1].firstServer);
   });
 
   it("lạc tin đã quay lại thì tin sau báo bù, không treo mãi", () => {
@@ -266,7 +281,7 @@ describe("phòng đấu", () => {
     vi.advanceTimersByTime(3000);
     expect(host.begins).toHaveLength(2);
     expect(guest.begins).toHaveLength(2);
-    expect(guest.begins[1].firstServer).toBe(1 - host.begins[1].firstServer);
+    expect(guest.begins[1].firstServer).toBe(host.begins[1].firstServer);
     guest.room.send({ t: "ask" });
     vi.advanceTimersByTime(100);
     expect(relay.receive).toHaveBeenCalledOnce();
