@@ -29,12 +29,26 @@ export default function HomePage() {
         {siteConfig.name}
       </h1>
       <p className="text-lg opacity-70">{siteConfig.description}</p>
-      <Link
-        href={ROUTES.login}
-        className="rounded-md bg-foreground px-5 py-2.5 font-medium text-background hover:opacity-90"
-      >
-        Đăng nhập
-      </Link>
+      <div className="flex flex-wrap gap-3">
+        <Link
+          href={ROUTES.match}
+          className="rounded-md bg-foreground px-5 py-2.5 font-medium text-background hover:opacity-90"
+        >
+          Vào trận
+        </Link>
+        <Link
+          href={ROUTES.playground}
+          className="rounded-md border border-current px-5 py-2.5 font-medium hover:opacity-70"
+        >
+          Tập kỹ năng
+        </Link>
+        <Link
+          href={ROUTES.login}
+          className="rounded-md border border-current px-5 py-2.5 font-medium hover:opacity-70"
+        >
+          Đăng nhập
+        </Link>
+      </div>
     </main>
   );
 }
