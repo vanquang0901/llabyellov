@@ -10,7 +10,7 @@ const CELEBRATION_X = -COURT.length / 4;
 
 /**
  * Chọn khoảnh khắc để khen. Có người chơi thì chỉ khen cú chạm của họ và điểm của
- * đội nhà, để giữa mười hai người vẫn biết lời khen dành cho ai. Xem máy đấu thì khen cả hai đội.
+ * đội họ, để giữa mười hai người vẫn biết lời khen dành cho ai. Xem máy đấu thì khen cả hai đội.
  */
 export class Commentator {
   private readonly referee = new Referee();
@@ -34,7 +34,7 @@ export class Commentator {
   }
 
   judgePoint({ winner, reason, scorer, result }: PointEvent): FeedbackEvent[] {
-    if (winner !== 0 && this.world.human) return [];
+    if (this.world.human && winner !== this.world.human.team) return [];
     if (result.isMatchOver) return [];
     const point = this.world.ball.position.clone();
     const isEarned = reason === "ace" || reason === "kill" || reason === "block";
@@ -47,11 +47,11 @@ export class Commentator {
     const { scoreboard, human } = this.world;
     const { matchPoint, score } = scoreboard;
     const center = (team: 0 | 1) => this.world.ball.position.clone().set(team === 0 ? CELEBRATION_X : -CELEBRATION_X, 1.6, 0);
-    if (phase === "finished" && score.winner !== null && (score.winner === 0 || !human)) {
+    if (phase === "finished" && score.winner !== null && (!human || score.winner === human.team)) {
       return [{ id: "matchVictory", intensity: 1, point: center(score.winner) }];
     }
     // Chỉ báo điểm quyết định một lần cho mỗi đội trong một set.
-    if (phase !== "serving" || matchPoint === null || (matchPoint !== 0 && human)) return [];
+    if (phase !== "serving" || matchPoint === null || (human && matchPoint !== human.team)) return [];
     const key = `${score.history.length}-${matchPoint}`;
     if (this.hasAnnouncedMatchPoint === key) return [];
     this.hasAnnouncedMatchPoint = key;

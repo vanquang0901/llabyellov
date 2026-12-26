@@ -19,9 +19,9 @@ export function KeyGuide({ canSwitch = false, canPause = true }: { canSwitch?: b
   const [left, right] = getKeys("left", "right");
 
   const rows: { keys: string[]; label: string }[] = [
-    { keys: getKeys("forward", "left", "back", "right"), label: "Di chuyển theo góc nhìn" },
+    { keys: getKeys("forward", "left", "back", "right"), label: "Di chuyển theo góc nhìn. Lùi về cuối sân thì quay người lại chạy" },
     { keys: getKeys("sprint"), label: "Giữ để chạy nước rút, tốn thể lực" },
-    { keys: getKeys("jump"), label: "Nhảy; đang cầm bóng thì giữ để phát bóng nhảy" },
+    { keys: getKeys("jump"), label: "Nhảy; chạy đà rồi nhảy thì đập mạnh hơn. Đang cầm bóng thì giữ để phát bóng nhảy" },
     { keys: getKeys("crouch"), label: `Hạ thấp người để đỡ bóng thấp; kèm ${left} hoặc ${right} để lao sang bên` },
     { keys: ["Rê chuột"], label: "Chọn chỗ bóng rơi" },
     { keys: [main], label: "Giữ để lấy lực, thả khi bóng vừa tới tay. Máy tự chọn đòn hợp với bóng" },

@@ -5,8 +5,11 @@ import type { Button } from "./input/bindings";
 
 export const SKILL_KEYS = ["Space", "Q", "E", "R", "T", "F", "G"] as const;
 export type SkillKey = (typeof SKILL_KEYS)[number];
-/** Đang đứng trên sàn, đang hạ thấp người, đang nhảy, hay đang cầm bóng chuẩn bị phát. */
-export type Situation = "ground" | "low" | "air" | "holding";
+/**
+ * Đang đứng trên sàn, đang hạ thấp người, đang nhảy, đang cầm bóng chuẩn bị phát, hay đã tự tung bóng lên
+ * và đang chạy đà, nhảy để đập nó sang (`tossed`, tính cả lúc còn trên sàn lẫn lúc đã nhảy).
+ */
+export type Situation = "ground" | "low" | "air" | "holding" | "tossed";
 
 type Range = readonly [weakest: number, strongest: number];
 /** Chéo sân, thẳng trước mặt, hay dọc sát biên. */
@@ -28,6 +31,11 @@ export type Skill = {
   softClip?: string;
   /** Động tác cần diễn trọn từ đầu (lao, trượt) nên phải thả chuột sớm hơn. */
   isFullBody?: boolean;
+  /**
+   * Chỉ tung bóng lên rồi để người chơi tự chạy đà, nhảy và đập: lực càng lớn thì bóng càng bổng (`apex`)
+   * và rơi càng xa về phía đang ngắm (`distance`).
+   */
+  isToss?: boolean;
   /** Bóng được phép lệch khỏi tầm tay chuẩn bao nhiêu mét. */
   reach: number;
   /** Người được xoay về phía ngắm tối đa bao nhiêu độ so với hướng nhìn lưới. */
@@ -59,18 +67,23 @@ const air = on("air", "primary");
 const airAlt = on("air", "secondary");
 const holding = on("holding", "primary");
 const holdingAlt = on("holding", "secondary");
+const tossed = on("tossed", "primary");
 
 const PASS: Traits = { kind: "receive", reach: 0.8, turn: 40, distance: [1.5, 9], apex: [3.2, 6] };
 const DIVE: Traits = { kind: "dive", isFullBody: true, reach: 1.1, turn: 0, distance: [1.5, 7], apex: [3, 4.6] };
 const SET: Traits = { kind: "set", reach: 0.6, turn: 110, distance: [1, 8.5], apex: [3.2, 6.2] };
 const SPIKE: Traits = { kind: "spike", reach: 0.8, turn: 25, distance: [3.6, 12], speed: [13, 29], topspin: [14, 46] };
-const BLOCK: Traits = { kind: "block", reach: 0.55, turn: 12, distance: [1.6, 3.4], speed: [9, 11] };
+/**
+ * Bóng bật khỏi tay chắn theo lực của cú đập tới: đè được bóng thì nó cắm xuống gần lưới nhất và nhanh nhất,
+ * bóng tới càng mạnh hoặc càng lệch tay thì nó bật ra xa hơn và chậm hơn, đội vừa đập còn kịp cứu.
+ */
+const BLOCK: Traits = { kind: "block", reach: 0.55, turn: 12, distance: [2.2, 5.2], speed: [6.6, 9.5] };
 const SERVE: Traits = { kind: "serve", reach: 0, turn: 20, distance: [9.5, 20.4] };
 const JUMP_SERVE: Traits = { ...SERVE, distance: [8.6, 18] };
 /** Phát mạnh thì bóng bay thẳng tới chỗ ngắm, nên tầm bóng phải phủ hết sân đối phương. */
 const POWER_SERVE: Traits = { ...SERVE, distance: [8.6, 20.5] };
 
-export const SITUATION_LABELS: Record<Situation, string> = { ground: "Trên sàn", low: "Hạ thấp", air: "Đang nhảy", holding: "Cầm bóng" };
+export const SITUATION_LABELS: Record<Situation, string> = { ground: "Trên sàn", low: "Hạ thấp", air: "Đang nhảy", holding: "Cầm bóng", tossed: "Bóng đã tung" };
 
 /**
  * Bảng kỹ năng: giữ phím rồi bấm chuột. Tổ hợp không có trong bảng thì dùng
@@ -114,8 +127,12 @@ export const SKILLS: readonly Skill[] = [
   holding("E", "Phát bóng thấp tay", ["SV03"], { ...SERVE, apex: [5, 6] }),
   holding("R", "Phát nhảy không xoáy", ["SV07"], { ...JUMP_SERVE, apex: [3.35, 3.6], float: 1 }),
   holding("T", "Phát nhảy uy lực", ["SV08"], { ...POWER_SERVE, speed: [19, 29], topspin: [36, 60] }),
+  holding("F", "Tung bóng", ["SV02"], { ...SERVE, turn: 35, distance: [0.5, 2.8], apex: [3.4, 6.6], isToss: true }),
 
   holdingAlt("G", "Thả bóng", ["E14"], { kind: "catch", reach: 0, turn: 0, distance: [0, 0] }),
+
+  // Tự tung, tự chạy đà và tự canh nhịp nên khó hơn mọi cú phát bấm hai lần; bù lại đây là cú phát nặng và xoáy nhất.
+  tossed(null, "Đập phát bóng", ["O07"], { ...POWER_SERVE, reach: 0.7, turn: 25, speed: [18, 31], topspin: [34, 64] }),
 ];
 
 /** Hạ thấp người vẫn dùng được mọi đòn trên sàn, chỉ khác đòn mặc định. */
@@ -140,7 +157,7 @@ export function tuneSkill(skill: Skill, { hitDistance, hitSpeed, spin, reach }: 
   return {
     ...skill,
     reach: skill.reach * (isDefence ? reach : 1) * assist,
-    distance: kind === "serve" && !speed ? [distance[0], distance[1] * hitDistance] : distance,
+    distance: kind === "serve" && !speed && !skill.isToss ? [distance[0], distance[1] * hitDistance] : distance,
     speed: stretch(speed, hitSpeed),
     topspin: stretch(topspin, spin),
   };

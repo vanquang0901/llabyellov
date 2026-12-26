@@ -12,8 +12,8 @@ export const getPowerStage = (power: number): PowerStage =>
   POWER_STAGES.find(({ upTo }) => Math.round(power * 100) <= upTo * 100) ?? POWER_STAGES[POWER_STAGES.length - 1];
 
 export const POWER_CONFIG = {
-  /** Giữ chuột bao lâu thì đầy lực. Trên không chỉ có vài phần mười giây nên nạp nhanh hơn. */
-  chargeSeconds: { ground: 0.85, air: 0.38 },
+  /** Giữ chuột bao lâu thì đầy lực. Trên không chỉ có chừng nửa giây từ lúc bật nhảy tới lúc chạm bóng nên nạp nhanh hơn hẳn. */
+  chargeSeconds: { ground: 0.85, air: 0.3 },
   /** Từ mức này trở lên bóng bắt đầu khó kiểm soát; tới 100% thì lệch thêm chừng này lần. */
   overpower: { from: 0.85, scatter: 1.1 },
   /** Lực 0% thì tay chỉ lấy đà và vung theo chừng này phần so với động tác mẫu; 100% là vung trọn. */

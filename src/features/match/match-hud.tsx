@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from "react";
+import { BallMarkPanel, type BallFault } from "@/features/gameplay/hud/ball-mark-panel";
 import { Captions } from "@/features/gameplay/hud/captions";
 import { getMouseSide, SIDE_LABELS } from "@/features/gameplay/hud/mouse-icon";
 import { PlayHud } from "@/features/gameplay/hud/play-hud";
@@ -6,7 +7,9 @@ import type { ActionId, ControlSettings } from "@/features/gameplay/input/bindin
 import { getKeyLabel, useControlSettings } from "@/features/gameplay/input/settings-store";
 import type { Match, MatchHud as Hud } from "./create-match";
 import { isFault, REASON_LABELS } from "./match-settings";
+import { getOpponent, type TeamId } from "./sides";
 
+/** Tên đội của máy này rồi tên đội kia. */
 type TeamNames = readonly [string, string];
 
 /** Nhắc các phím cần nhất trong lúc chờ quả phát đầu tiên. Trận không tạm dừng được thì không nhắc phím tạm dừng. */
@@ -18,21 +21,39 @@ function getStartHint({ bindings }: ControlSettings, canPause: boolean) {
   ].join(" · ");
 }
 
+/**
+ * Đội của người đang chơi vừa mất điểm vì lỗi của chính mình: ai lỗi và lỗi gì. Người xem trận, hay khi điểm là do
+ * đối phương tự ghi hoặc tự đánh hỏng, thì không có gì để báo.
+ */
+export function getOwnFault({ home, human, lastPoint }: Pick<Hud, "home" | "human" | "lastPoint">, names: TeamNames): BallFault | null {
+  if (!human || !lastPoint || lastPoint.winner === home || !isFault(lastPoint.reason)) return null;
+  const { culprit, reason } = lastPoint;
+  const who = !culprit ? names[0] : culprit.isYou ? "Bạn" : culprit.name === `Số ${culprit.number}` ? culprit.name : `${culprit.name} (số ${culprit.number})`;
+  return { who, what: REASON_LABELS[reason].toLowerCase() };
+}
+
 /** `clock` là đồng hồ phát bóng, tách riêng vì nó đổi từng giây còn `text` chỉ đổi khi có chuyện mới. */
 type Status = { text: string; clock?: string; isUrgent?: boolean };
 
 function getStatus(hud: Hud, names: TeamNames, settings: ControlSettings, canPause: boolean): Status | null {
-  const { phase, human, lastPoint, server, serveRemaining, score } = hud;
+  const { phase, home, human, lastPoint, server, serveRemaining, score } = hud;
+  const getName = (team: TeamId) => names[team === home ? 0 : 1];
   if ((phase === "point" || phase === "finished") && lastPoint) {
-    const { winner, reason, scorer } = lastPoint;
-    const detail = isFault(reason) ? `${names[winner === 0 ? 1 : 0]}: ${REASON_LABELS[reason].toLowerCase()}` : REASON_LABELS[reason];
-    return { text: `Điểm cho ${names[winner].toLowerCase()} · ${detail}${scorer === null ? "" : ` (số ${scorer})`}` };
+    const { winner, reason, scorer, culprit } = lastPoint;
+    const detail = isFault(reason) ? `${getName(getOpponent(winner))}: ${REASON_LABELS[reason].toLowerCase()}` : REASON_LABELS[reason];
+    const by = scorer ?? culprit?.number ?? null;
+    return { text: `Điểm cho ${getName(winner).toLowerCase()} · ${detail}${by === null ? "" : ` (số ${by})`}` };
   }
-  if (phase === "setBreak") return { text: `Hết set ${score.history.length}: ${score.history.at(-1)?.join("–")}` };
+  if (phase === "setBreak") {
+    // Điểm của đội mình đọc trước, như trên bảng điểm.
+    const last = score.history.at(-1);
+    return { text: `Hết set ${score.history.length}: ${last ? `${last[home]}–${last[getOpponent(home)]}` : ""}` };
+  }
   if (phase === "serving") {
     const clock = serveRemaining === null ? undefined : `· còn ${Math.ceil(serveRemaining)} giây`;
-    if (!human?.isServer) return { text: `${names[server.team]} phát bóng, số ${server.number}`, clock };
-    if (human.play.isServing) return null;
+    if (!human?.isServer) return { text: `${getName(server.team)} phát bóng, số ${server.number}`, clock };
+    // Đã vào động tác phát, hoặc đã tự tung bóng: lời nhắc tiếp theo nằm ở dải dưới màn hình.
+    if (human.play.isServing || human.play.situation === "tossed") return null;
     const side = SIDE_LABELS[getMouseSide("primary", settings.isMouseSwapped)].toLowerCase();
     return { text: `Bạn phát bóng: giữ ${side} lấy lực, thả ra để tung`, clock, isUrgent: true };
   }
@@ -78,11 +99,15 @@ type Props = {
   toolbar: ReactNode;
 };
 
-/** Bảng điểm gọn ở mép trên, thông tin người chơi ở mép dưới, chừa trống khoảng giữa cho đường bóng. */
+/**
+ * Bảng điểm gọn ở mép trên, thông tin người chơi ở mép dưới, chừa trống khoảng giữa cho đường bóng.
+ * Đội của máy này đứng bên trái; chấm màu cạnh tên là màu áo đội đó mặc trên sân, giống nhau ở mọi máy.
+ */
 export function MatchHud({ match, names, hasSets, canPause = true, toolbar }: Props) {
   const hud = useSyncExternalStore(match.subscribe, match.getHud, match.getHud);
   const settings = useControlSettings();
-  const { score, jerseys, human, matchPoint, phase, feedback } = hud;
+  const { score, jerseys, home, human, matchPoint, phase, feedback, ballMark, markFacing } = hud;
+  const away = getOpponent(home);
   const status = getStatus(hud, names, settings, canPause);
   return (
     <>
@@ -90,14 +115,14 @@ export function MatchHud({ match, names, hasSets, canPause = true, toolbar }: Pr
         {/* Chưa đủ rộng để bảng điểm đứng giữa mà không chạm hàng nút thì hai phần dạt ra hai bên. */}
         <div className="flex w-full flex-wrap items-start justify-center gap-2 md:justify-between xl:grid xl:grid-cols-[1fr_auto_1fr]">
           <div role="group" aria-label="Tỉ số" className="flex items-center gap-3 rounded-lg bg-slate-900/85 px-3 py-2 sm:gap-4 sm:px-4 xl:col-start-2">
-            <TeamScore name={names[0]} jersey={jerseys[0]} points={score.points[0]} sets={hasSets ? score.sets[0] : null} isServing={score.serving === 0} />
+            <TeamScore name={names[0]} jersey={jerseys[home]} points={score.points[home]} sets={hasSets ? score.sets[home] : null} isServing={score.serving === home} />
             <span className="text-white/50" aria-hidden>:</span>
-            <TeamScore name={names[1]} jersey={jerseys[1]} points={score.points[1]} sets={hasSets ? score.sets[1] : null} isServing={score.serving === 1} isAway />
+            <TeamScore name={names[1]} jersey={jerseys[away]} points={score.points[away]} sets={hasSets ? score.sets[away] : null} isServing={score.serving === away} isAway />
           </div>
           {toolbar}
         </div>
         {matchPoint !== null && phase !== "finished" && (
-          <p className="rounded-md bg-amber-300 px-2 py-0.5 text-xs font-semibold text-slate-900">Điểm quyết định của {names[matchPoint].toLowerCase()}</p>
+          <p className="rounded-md bg-amber-300 px-2 py-0.5 text-xs font-semibold text-slate-900">Điểm quyết định của {names[matchPoint === home ? 0 : 1].toLowerCase()}</p>
         )}
         {status && (
           <div className={`flex flex-wrap justify-center gap-x-1 rounded-lg px-3 py-1 text-center ${status.isUrgent ? "bg-amber-300 font-semibold text-slate-900" : "bg-slate-900/80 text-sm"}`}>
@@ -106,6 +131,7 @@ export function MatchHud({ match, names, hasSets, canPause = true, toolbar }: Pr
             {status.clock && <span className="tabular-nums">{status.clock}</span>}
           </div>
         )}
+        <BallMarkPanel mark={ballMark} fault={getOwnFault(hud, names)} facing={markFacing} />
       </div>
 
       <div className="mt-auto w-full">

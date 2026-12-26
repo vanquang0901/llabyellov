@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { COURT } from "@/features/arena/dimensions";
-import { AVERAGE_ATTRIBUTES } from "@/features/gameplay/attributes";
+import { ATTRIBUTE_BUDGET, AVERAGE_ATTRIBUTES, getBudget, isWithinBudget } from "@/features/gameplay/attributes";
 import { BODY_TYPES, DEFAULT_LOOKS, HAIR_COLORS, parseLook } from "@/features/player/look";
 import { seededRandom } from "@/lib/random";
 import { getDefenceSpot, getReceiveSpot, getSlot, isFrontRow } from "./formation";
-import { buildLineup, createSquad, getDisplayName, getFit, getRoles, TEAM_SIZES } from "./lineup";
+import { buildLineup, createEliteSquad, createSquad, getCallName, getDisplayName, getFit, getRoles, TEAM_SIZES } from "./lineup";
 import { BOT_NAMES, isName, MAX_NAME_LENGTH } from "./names";
 
 describe("máy tự xếp đội", () => {
@@ -135,6 +135,13 @@ describe("tên cầu thủ", () => {
     expect(new Set(mates.map(({ name }) => name)).size).toBe(5);
     expect(mates.every(({ name }) => BOT_NAMES.female.includes(name))).toBe(true);
     expect(getDisplayName({ isHuman: false, name: "", number: 12 })).toBe("Số 12");
+    // Nhãn trên đầu người của cả hai đội: máy gọi theo tên, người chơi ở máy bên kia là "Đối thủ".
+    expect(mates.map((mate) => getCallName(mate, false))).toEqual(mates.map(({ name }) => name));
+    expect(mates.map((mate) => getCallName(mate, true))).toEqual(mates.map(({ name }) => name));
+    expect(getCallName(own, true)).toBe("Đối thủ");
+    // Nhân vật của mình mà đang để máy giữ (đã đổi sang người khác) thì gọi theo số áo.
+    expect(getCallName(own, false)).toBe(`Số ${own.number}`);
+    expect(getCallName({ isHuman: false, name: "", number: 12 }, true)).toBe("Số 12");
   });
 
   it("cùng một seed thì tên không đổi, và đặt tên không làm đổi số áo, vai trò, chỉ số hay ngoại hình", () => {
@@ -189,5 +196,57 @@ describe("đội hình", () => {
 
   it("đội sáu người luôn có đúng ba người hàng trước", () => {
     expect(Array.from({ length: 6 }, (_, slot) => isFrontRow(slot, 6)).filter(Boolean)).toHaveLength(3);
+  });
+});
+
+describe("đội tinh nhuệ của cấp Hell", () => {
+  const human = { number: 10, role: "auto" as const, attributes: AVERAGE_ATTRIBUTES, look: DEFAULT_LOOKS.male };
+
+  it("cầu thủ nào cũng dùng hết đúng số điểm người chơi được dùng: tổng 520, không chỉ số nào hơn chỉ số thấp nhất quá 20 điểm", () => {
+    for (let seed = 0; seed < 60; seed++) {
+      for (const { attributes } of createEliteSquad(seededRandom(seed), null)) {
+        const { used, lowest, highest } = getBudget(attributes);
+        expect(used).toBe(ATTRIBUTE_BUDGET.total);
+        expect(highest - lowest).toBeLessThanOrEqual(ATTRIBUTE_BUDGET.spread);
+        expect(isWithinBudget(attributes)).toBe(true);
+      }
+    }
+  });
+
+  it("mỗi người mỗi khác, không ai trùng số áo và không ai lấy số của người chơi", () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const squad = createEliteSquad(seededRandom(seed), 7);
+      expect(new Set(squad.map(({ number }) => number)).size).toBe(squad.length);
+      expect(squad.map(({ number }) => number)).not.toContain(7);
+      expect(new Set(squad.map(({ attributes }) => JSON.stringify(attributes))).size).toBeGreaterThan(squad.length / 2);
+    }
+  });
+
+  it.each(TEAM_SIZES)("đội %i người: đủ vai, mọi cầu thủ máy đều đúng 520 điểm, còn người chơi giữ nguyên chỉ số của mình", (size) => {
+    for (let seed = 0; seed < 20; seed++) {
+      for (const lineup of [buildLineup(size, seededRandom(seed), null, "male", true), buildLineup(size, seededRandom(seed), human, "male", true)]) {
+        expect(lineup).toHaveLength(size);
+        expect(new Set(lineup.map(({ role }) => role))).toEqual(new Set(getRoles(size)));
+        expect(new Set(lineup.map(({ number }) => number)).size).toBe(size);
+        for (const member of lineup) {
+          if (member.isHuman) expect(member.attributes).toEqual(AVERAGE_ATTRIBUTES);
+          else expect(getBudget(member.attributes).used).toBe(ATTRIBUTE_BUDGET.total);
+        }
+      }
+    }
+  });
+
+  it("ai vào vai nào thì dồn điểm đúng vào những mặt vai đó cần, nên hợp vai hơn hẳn một người chia đều điểm", () => {
+    const even = { number: 1, attributes: Object.fromEntries(Object.keys(AVERAGE_ATTRIBUTES).map((id) => [id, 0.65])) as typeof AVERAGE_ATTRIBUTES };
+    for (let seed = 0; seed < 20; seed++) {
+      for (const member of buildLineup(6, seededRandom(seed), null, "male", true)) expect(getFit(member, member.role)).toBeGreaterThan(getFit(even, member.role) + 0.02);
+    }
+  });
+
+  it("cùng seed thì ra cùng một đội, và không đụng tới cách tuyển của các cấp còn lại", () => {
+    const strip = (isElite: boolean) => buildLineup(6, seededRandom(9), null, "male", isElite).map(({ number, role, attributes }) => ({ number, role, attributes }));
+    expect(strip(true)).toEqual(strip(true));
+    expect(strip(false)).toEqual(buildLineup(6, seededRandom(9)).map(({ number, role, attributes }) => ({ number, role, attributes })));
+    expect(strip(true)).not.toEqual(strip(false));
   });
 });

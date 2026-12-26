@@ -1,21 +1,40 @@
 import type { Vector3 } from "three";
 import { FIXED_STEP } from "@/features/ball/ball-simulation";
 import { DIVE } from "@/features/gameplay/action-rules";
+import { SPEEDS } from "@/features/gameplay/actor-motion";
+import { MAX_JUMP_DRIFT } from "@/features/gameplay/player-control";
 import { POWER_CONFIG } from "@/features/gameplay/power";
 import type { Skill } from "@/features/gameplay/skills";
 import type { Athlete } from "./athlete";
 import type { BotTraits } from "./bot-levels";
+import { getPeakDelay } from "./bot-planning";
+import type { Lane } from "./finishing";
 import type { Spot } from "./formation";
 
 /** Việc đang làm. `flight` là đường bóng mà việc này được tính cho; bóng đổi hướng thì việc hết hiệu lực. */
 export type Job =
   | { kind: "go"; spot: Spot }
-  | { kind: "play"; flight: number; skill: Skill; spot: Spot; aim: Spot; power: number; contactAt: number; releaseAt: number }
   | {
-      kind: "spike"; flight: number; skill: Skill; start: Spot; takeoff: Spot; contact: Vector3; aim: Spot; power: number;
-      runAt: number; jumpAt: number; releaseAt: number;
+      kind: "play"; flight: number; skill: Skill; spot: Spot; aim: Spot; power: number; contactAt: number; releaseAt: number;
+      /** Đỡ bằng phản xạ: đứng nguyên chỗ đưa tay ra, không ai được chen vào nhận bóng thay. */
+      isReflex?: boolean;
+    }
+  | {
+      kind: "spike"; flight: number; skill: Skill; contact: Vector3; aim: Spot; power: number;
+      /** Chỗ thân người phải ở lúc tay chạm bóng, và chỗ lùi ra đứng chờ lấy đà. */
+      target: Spot; start: Spot;
+      jumpAt: number; releaseAt: number;
+      /** Đã bắt đầu chạy đà: từ đây không đổi người đập nữa. */
+      isRunning: boolean;
       /** Đã nhìn tay chắn và chốt hướng đập. */
       isAimed: boolean;
+      /** Những hướng đập đã chạy thử để chọn; null khi người này không đọc đường bóng. */
+      lanes: Lane[] | null;
+      /**
+       * Bài chuyền nhanh: chạy đà theo đường chuyền đã hẹn, khi chuyền hai còn chưa chạm bóng. `flight` lúc này là
+       * đường bóng bước một; bóng rời tay chuyền hai thì đội đổi sang việc đập theo đường bóng thật.
+       */
+      isEarly: boolean;
     }
   | { kind: "block"; spot: Spot; aim: Spot; jumpAt: number }
   | { kind: "serve"; skill: Skill; aim: Spot; power: number; pressAt: number; error: number };
@@ -26,6 +45,21 @@ const ARRIVED = 0.1;
 /** Tốc độ chạy trung bình khi ước lượng còn kịp tới bóng không, m/s. */
 const RUN_SPEED = 4.2;
 const DIVE_WINDOW = 0.45;
+/** Còn xa hơn mức này, và chạy thường thì tới nơi không dư nổi chừng `SPRINT_SPARE` giây, thì chạy nước rút. */
+const SPRINT_FROM = 1.2;
+const SPRINT_SPARE = 0.35;
+/** Thể lực còn dưới mức này thì thôi chạy nước rút. */
+const SPRINT_RESERVE = 0.3;
+/** Còn cách chỗ đứng đánh bóng dưới mức này thì coi như đã tới, bắt đầu lấy lực được. */
+const ARRIVED_TO_CHARGE = 0.3;
+/** Tốc độ đi lại trong lúc giữ chuột lấy lực, m/s: lấy mức của hướng chậm nhất (giật lùi) cho chắc. */
+const CHARGING_SPEED = 1.65;
+/** Còn chừng này giây là phải bấm, dù chưa tới nơi. */
+const LAST_PRESS = 0.12;
+/** Bắt đầu chạy đà sớm hơn mức vừa khít chừng này giây; tới sớm thì chạy chậm lại chứ không đứng chờ dưới bóng. */
+const RUN_UP_MARGIN = 0.1;
+/** Lùi ra chỗ lấy đà rồi quay lại mất thêm chừng này giây để hãm và đổi hướng. */
+const BACK_OFF_MARGIN = 0.45;
 /** Đi tìm chỗ đứng thì giữ khoảng cách với đồng đội, hơi lệch chỗ cũng không sao. */
 const ELBOW_ROOM = 0.95;
 
@@ -44,6 +78,12 @@ export class BotAthlete {
   /** Tốc độ chạy so với mức trung bình, theo trình độ, chỉ số và độ mệt. */
   get pace() {
     return this.traits.pace * this.athlete.control.agility;
+  }
+
+  /** Còn đủ sức để chạy nước rút: máy giữ lại một phần thể lực cho những pha sau chứ không chạy tới kiệt sức. */
+  get canRush() {
+    const { stamina } = this.athlete.control;
+    return !stamina.isExhausted && stamina.value > SPRINT_RESERVE;
   }
 
   assign(job: Job) {
@@ -65,6 +105,7 @@ export class BotAthlete {
 
   update(now: number, flight: number) {
     const { job } = this;
+    this.athlete.control.isRushing = false;
     if (!job) return;
     if ("flight" in job && job.flight !== flight) return this.stop();
     switch (job.kind) {
@@ -94,14 +135,16 @@ export class BotAthlete {
     return push;
   }
 
-  moveTo({ x, z }: Spot, push?: Spot) {
+  /** `isUrgent`: chạy nước rút nếu còn sức, như người chơi giữ phím chạy nhanh. */
+  moveTo({ x, z }: Spot, push?: Spot, isUrgent = false) {
     const { motion, control } = this.athlete;
     const [dx, dz] = [x - motion.placement.x, z - motion.placement.z];
     const distance = Math.hypot(dx, dz);
     const urge = distance < ARRIVED ? 0 : Math.min(1, distance / BRAKE_DISTANCE) / distance;
     const [vx, vz] = [dx * urge + (push?.x ?? 0), dz * urge + (push?.z ?? 0)];
     if (Math.hypot(vx, vz) < 0.05) return motion.run(0, 0);
-    motion.run(vx, vz, "run", this.pace * control.paceScale);
+    control.isRushing = isUrgent && this.canRush && control.canSprint;
+    motion.run(vx, vz, control.isRushing ? "sprint" : control.gait, this.pace * control.paceScale);
   }
 
   private finishTry(flight: number) {
@@ -112,13 +155,19 @@ export class BotAthlete {
   }
 
   private play(job: Extract<Job, { kind: "play" }>, now: number) {
-    const { control } = this.athlete;
-    this.moveTo(job.spot);
+    const { control, motion: { placement } } = this.athlete;
+    // Chạy thường mà không kịp tới thì chạy nước rút.
+    const gap = Math.hypot(job.spot.x - placement.x, job.spot.z - placement.z);
+    this.moveTo(job.spot, undefined, gap > SPRINT_FROM && gap / (RUN_SPEED * this.pace) > job.releaseAt - now - SPRINT_SPARE);
     control.aim = job.aim;
     if (this.dive(job, now)) return this.finishTry(job.flight);
     control.key = job.skill.key;
     if (!control.charge) {
-      if (now >= job.releaseAt - job.power * POWER_CONFIG.chargeSeconds.ground) control.press(job.skill.button);
+      // Lấy lực thì chân chậm hẳn. Quãng còn lại mà đi chậm vẫn kịp thì mới bấm; chưa kịp thì chạy tiếp, bóng đi ngắn
+      // hơn một chút còn hơn không tới. Sát giờ thì đằng nào cũng phải bấm mới vung tay được.
+      const left = job.releaseAt - now;
+      const canWalkIt = Math.hypot(job.spot.x - placement.x, job.spot.z - placement.z) <= ARRIVED_TO_CHARGE + CHARGING_SPEED * this.pace * left;
+      if (left <= job.power * POWER_CONFIG.chargeSeconds.ground && (canWalkIt || left <= LAST_PRESS)) control.press(job.skill.button);
     }
     if (now < job.releaseAt) return;
     control.release(job.skill.button);
@@ -141,6 +190,10 @@ export class BotAthlete {
     return true;
   }
 
+  /**
+   * Chạy đà rồi nhảy sao cho ở đỉnh cú nhảy thân người tới đúng `target`. Đà nhảy mang người đi tiếp theo vận tốc lúc
+   * giậm nhảy, nên mỗi nhịp tính lại tốc độ cần chạy từ chỗ đang đứng: tới sớm thì chậm lại, trễ thì chạy hết sức.
+   */
   private spike(job: Extract<Job, { kind: "spike" }>, now: number) {
     const { control, motion } = this.athlete;
     control.aim = job.aim;
@@ -150,11 +203,28 @@ export class BotAthlete {
         if (!control.isJumping) this.finishTry(job.flight);
         return;
       }
-      if (now < job.runAt) return this.moveTo(job.start);
-      // Lấy đà hết tốc lực, không phanh lại ở chỗ giậm nhảy.
-      const [dx, dz] = [job.takeoff.x - motion.placement.x, job.takeoff.z - motion.placement.z];
-      const distance = Math.max(0.3, Math.hypot(dx, dz));
-      return motion.run(dx / distance, dz / distance, "run", this.pace);
+      const [dx, dz] = [job.target.x - motion.placement.x, job.target.z - motion.placement.z];
+      const distance = Math.hypot(dx, dz);
+      const [remaining, peak] = [job.jumpAt - now, getPeakDelay(control.airSeconds)];
+      const { forward, backward, side } = SPEEDS.run;
+      const top = distance < 0.01 ? forward : Math.hypot((dx / distance) * (dx < 0 ? forward : backward), (dz / distance) * side) * this.pace;
+      const carry = MAX_JUMP_DRIFT * peak;
+      if (!job.isRunning) {
+        const need = Math.max(0, distance - carry) / top;
+        // Còn đủ giờ lùi ra tận chỗ lấy đà rồi chạy vào thì lùi; không thì đứng yên chờ, tới giờ là chạy thẳng vào.
+        const { start } = job;
+        const there = Math.hypot(start.x - motion.placement.x, start.z - motion.placement.z);
+        const back = Math.max(0, Math.hypot(start.x - job.target.x, start.z - job.target.z) - carry);
+        if (there < 0.3 ? remaining > need + RUN_UP_MARGIN : remaining > (there + back) / top + BACK_OFF_MARGIN) return this.moveTo(start);
+        if (remaining > need + RUN_UP_MARGIN) return motion.run(0, 0);
+        job.isRunning = true;
+      }
+      // Tốc độ để tới chỗ giậm nhảy đúng lúc; chậm hơn đà nhảy tối đa thì cú nhảy cũng mang người đi ngắn lại.
+      let speed = (distance - carry) / Math.max(remaining, FIXED_STEP);
+      if (speed < MAX_JUMP_DRIFT) speed = distance / (remaining + peak);
+      if (distance < 0.01 || speed <= 0.05) return motion.run(0, 0);
+      const share = Math.min(1, speed / top);
+      return motion.run((dx / distance) * share, (dz / distance) * share, "run", this.pace);
     }
     control.key = job.skill.key;
     if (!control.charge && now >= job.releaseAt - job.power * POWER_CONFIG.chargeSeconds.air) control.press(job.skill.button);

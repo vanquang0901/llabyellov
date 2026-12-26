@@ -42,6 +42,11 @@ export function PlayHud({ state, bindings, isMouseSwapped, feedback, getKeyLabel
               <MouseIcon side={side} />
               Bấm {SIDE_LABELS[side].toLowerCase()} khi bóng rơi tới tay
             </p>
+          ) : situation === "tossed" ? (
+            <p className="flex items-center gap-1.5 rounded-md bg-amber-300 px-2 py-1 text-xs font-semibold whitespace-nowrap text-slate-900">
+              <MouseIcon side={side} />
+              Chạy đà, nhảy lên rồi bấm {SIDE_LABELS[side].toLowerCase()} khi bóng tới tay
+            </p>
           ) : (
             recovery !== null && <RecoveryBar recovery={recovery} />
           )}

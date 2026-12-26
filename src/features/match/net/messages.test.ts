@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AVERAGE_ATTRIBUTES } from "@/features/gameplay/attributes";
+import { AVERAGE_ATTRIBUTES, type Attributes } from "@/features/gameplay/attributes";
+import { PLAYER_STYLES, STYLE_IDS } from "@/features/gameplay/player-styles";
 import { AWAY_KIT, DEFAULT_LOOKS, KIT_COLORS, type Look } from "@/features/player/look";
 import { seededRandom } from "@/lib/random";
 import { buildLineup } from "../lineup";
@@ -16,8 +17,36 @@ const withName = (name: unknown) => ({ ...join, lineup: [{ ...lineup[0], name },
 const withLook = (change: object) => ({ ...join, lineup: [{ ...lineup[0], look: { ...lineup[0].look, ...change } }, ...lineup.slice(1)] });
 
 describe("đội hình gửi qua mạng", () => {
-  it("giao thức đã lên phiên bản mới, để bản cũ chưa có tên cầu thủ bị từ chối ngay từ lời chào", () => {
-    expect(PROTOCOL).toBe(4);
+  it("giao thức đã lên phiên bản mới, để bản cũ (chưa có cấp Hell, hoặc Hell chưa đọc đường bóng, chưa chuyền nhanh, chưa giữ lưới, hoặc chưa cấp nào đỡ bằng phản xạ) bị từ chối ngay từ lời chào", () => {
+    // Hai máy cùng mô phỏng cầu thủ máy: khác cách chơi là hai màn hình ra hai trận khác nhau.
+    expect(PROTOCOL).toBe(14);
+  });
+
+  describe("chỉ số của người chơi phải nằm trong giới hạn chung", () => {
+    const human = lineup.findIndex(({ isHuman }) => isHuman);
+    const withAttributes = (index: number, change: Partial<Attributes>) => ({ ...join, lineup: lineup.map((member, i) => (i === index ? { ...member, attributes: { ...member.attributes, ...change } } : member)) });
+
+    it("các kiểu có sẵn và bộ tự chỉnh hợp lệ thì đi qua nguyên vẹn", () => {
+      for (const id of STYLE_IDS) {
+        const sent = withAttributes(human, PLAYER_STYLES[id].attributes);
+        expect(overWire(sent)).toEqual(sent);
+      }
+      expect(overWire(withAttributes(human, { power: 0.7, defense: 0.5 }))).not.toBeNull();
+    });
+
+    it.each([
+      ["tổng quá 520 điểm", { power: 0.8, accuracy: 0.8, jump: 0.8, speed: 0.8, reaction: 0.8, technique: 0.8, stamina: 0.8, defense: 0.8 }],
+      ["một chỉ số hơn chỉ số thấp nhất quá 20 điểm", { power: 0.81 }],
+      ["một chỉ số thấp hơn các chỉ số khác quá 20 điểm", { defense: 0.39 }],
+      ["điểm lẻ để lách tổng", { power: 0.654, accuracy: 0.654, jump: 0.654, speed: 0.654, reaction: 0.654, technique: 0.654, stamina: 0.654, defense: 0.654 }],
+    ])("bỏ đội hình có người chơi %s", (_, change) => {
+      expect(overWire(withAttributes(human, change))).toBeNull();
+    });
+
+    it("cầu thủ máy được tuyển ngẫu nhiên nên không bị giới hạn này", () => {
+      const bot = lineup.findIndex(({ isHuman }) => !isHuman);
+      expect(overWire(withAttributes(bot, { power: 1, defense: 0.4 }))).not.toBeNull();
+    });
   });
 
   it("tên từng cầu thủ máy đi và về nguyên vẹn, người chơi thì chưa có tên", () => {

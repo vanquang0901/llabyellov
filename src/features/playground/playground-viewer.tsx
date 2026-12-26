@@ -11,6 +11,7 @@ import { MuteButton } from "@/features/gameplay/hud/mute-button";
 import { ControlsPanel } from "@/features/gameplay/input/controls-panel";
 import { CAMERA_IDS, CAMERA_MODES, DEFAULT_CAMERA } from "./camera-modes";
 import type { Playground, PlaygroundView } from "./create-playground";
+import { ExercisePanel } from "./exercise-panel";
 import type { ExperimentId } from "./experiment-list";
 import { PlayOverlay } from "./play-overlay";
 import { PlayPanel } from "./play-panel";
@@ -18,9 +19,10 @@ import { PlayerPanel } from "./player-panel";
 import { PlaygroundHud } from "./playground-hud";
 import { SettingsPanel, type Settings } from "./settings-panel";
 
-type Tab = "play" | "player" | "controls" | "actions" | "ball" | "settings";
+type Tab = "play" | "practice" | "player" | "controls" | "actions" | "ball" | "settings";
 const TABS: { id: Tab; label: string }[] = [
   { id: "play", label: "Chơi" },
+  { id: "practice", label: "Tập" },
   { id: "player", label: "Nhân vật" },
   { id: "controls", label: "Phím" },
   { id: "actions", label: "Động tác" },
@@ -123,7 +125,7 @@ export function PlaygroundViewer() {
           >
             <div className="flex items-center gap-1 p-2">
               {isPanelOpen && (
-                <div role="tablist" aria-label="Nội dung thử" className="grid flex-1 grid-cols-3 gap-1">
+                <div role="tablist" aria-label="Nội dung thử" className="flex flex-1 flex-wrap gap-1">
                   {TABS.map(({ id, label }) => (
                     <button
                       key={id}
@@ -131,7 +133,7 @@ export function PlaygroundViewer() {
                       role="tab"
                       aria-selected={tab === id}
                       onClick={() => setTab(id)}
-                      className="rounded-md px-2 py-1.5 text-sm whitespace-nowrap outline-offset-2 hover:bg-white/15 focus-visible:outline-2 aria-selected:bg-white aria-selected:text-slate-900"
+                      className="flex-1 rounded-md px-2 py-1.5 text-sm whitespace-nowrap outline-offset-2 hover:bg-white/15 focus-visible:outline-2 aria-selected:bg-white aria-selected:text-slate-900"
                     >
                       {label}
                     </button>
@@ -163,6 +165,16 @@ export function PlaygroundViewer() {
             {isPanelOpen && tab === "play" && (
               <PlayPanel
                 playground={scene}
+                onStart={() => {
+                  setActionId(null);
+                  setExperimentId(null);
+                }}
+              />
+            )}
+            {isPanelOpen && tab === "practice" && (
+              <ExercisePanel
+                playground={scene}
+                onDemo={runAction}
                 onStart={() => {
                   setActionId(null);
                   setExperimentId(null);

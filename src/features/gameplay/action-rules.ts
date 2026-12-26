@@ -49,7 +49,10 @@ function canArrive(skill: Skill, path: Vector3[], placement: Spot, assist: numbe
     const reach = getReachPoint(getSwing(skill, id), FACING_NET, false);
     const index = path.findIndex(({ x, y }, i) => i > 0 && x > 0 && y <= reach.y && path[i - 1].y > reach.y);
     if (index < 0) return false;
-    const gap = Math.hypot(path[index].x - reach.x - placement.x, path[index].z - reach.z - placement.z) - skill.reach * assist;
+    const ahead = Math.hypot(path[index].x - reach.x - placement.x, path[index].z - reach.z - placement.z);
+    // Cú lao quay được về phía bóng, nên bóng ở hướng nào cũng chỉ tính quãng còn thiếu để vừa tầm lao.
+    const around = skill.kind === "dive" ? Math.abs(Math.hypot(path[index].x - placement.x, path[index].z - placement.z) - Math.hypot(reach.x, reach.z)) : Infinity;
+    const gap = Math.min(ahead, around) - skill.reach * assist;
     return gap <= Math.max(0, (index + 1) * FIXED_STEP - RUN.start) * RUN.speed;
   });
 }

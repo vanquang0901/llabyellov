@@ -357,6 +357,50 @@ describe("luật áp dụng cho người chơi", () => {
     expect(double.label).toBe("Chắn đôi");
   });
 
+  it("chắn trúng không còn là ăn điểm chắc: cú đập nhẹ bị đè cắm sát lưới, cú đập mạnh thì bóng bật ra xa và chậm hơn cho đội vừa đập kịp cứu", () => {
+    /** Người chơi giơ tay chắn giữa lưới, đối phương đập thẳng vào tay từ độ cao `height` với tốc độ `speed` m/s. */
+    const blockFrom = (speed: number, height: number) => {
+      const world = createWorld({ size: 4, firstServer: 0 });
+      run(world, 20, () => world.phase === "rally" && world.rally.team === 1 && world.rally.touches === 1 && world.rally.lastKind !== "serve");
+      const human = world.human!;
+      const spiker = world.teams[1].find(({ order }) => order !== world.rally.athlete)!;
+      // Không rải ngẫu nhiên, để đo đúng phần do lực của cú đập quyết định.
+      human.control.random = () => 0;
+      human.motion.moveTo({ x: 0.6, z: 0, yaw: FACING_NET });
+      human.control.startJump();
+      run(world, 0.2);
+      human.control.press("secondary");
+      run(world, 0.2);
+      world.ball.place(new Vector3(-1, height, 0));
+      world.tick();
+      let blockedAt: number | null = null;
+      world.onHit = (hit) => {
+        if (hit.kind === "block") blockedAt = world.now;
+      };
+      world.hitBall(spiker, { actor: spiker.motion, by: "rightPalm", kind: "spike", shot: { to: [-7, 0], speed }, power: 0.8, grade: "perfect" });
+      run(world, 0.3, () => blockedAt !== null);
+      if (blockedAt === null) return null;
+      const { landing } = world.flight!;
+      return { depth: -landing!.point.x, seconds: world.getPath(0).length * FIXED_STEP, grade: human.control.timing?.result };
+    };
+    /** Cú chắn tốt nhất có thể với cú đập này: bóng nhẹ rơi thấp hơn trên đường tới lưới, nên dò độ cao để nó trúng giữa tay. */
+    const block = (speed: number) => {
+      const tries = [3, 3.1, 3.2, 3.3, 3.4].map((height) => blockFrom(speed, height)).filter((result) => result?.grade === "perfect");
+      return tries.reduce((best, result) => (result!.depth < best!.depth ? result : best))!;
+    };
+    const [soft, hard] = [block(11), block(27)];
+    expect(soft.grade).toBe("perfect");
+    expect(hard.grade).toBe("perfect");
+    // Bóng nhẹ: tay đè được, bóng cắm xuống ngay chân lưới, gần như không cứu nổi.
+    expect(soft.depth).toBeGreaterThan(1.5);
+    expect(soft.depth).toBeLessThan(3.2);
+    expect(soft.seconds).toBeLessThan(0.5);
+    // Bóng mạnh: tay chỉ cản được một phần, bóng bật sâu hơn hẳn và bay lâu hơn, người đứng sau còn kịp với tới.
+    expect(hard.depth).toBeGreaterThan(soft.depth + 0.6);
+    expect(hard.seconds).toBeGreaterThan(soft.seconds + 0.1);
+    expect(hard.seconds).toBeGreaterThan(0.55);
+  });
+
   it("đội sáu người: đang ở hàng sau thì không được chắn, không được đập khi nhảy trước vạch 3 m; ở hàng trước thì được", () => {
     /** Nhảy ở chỗ cách lưới `x` mét rồi bấm nút này, không kèm phím. */
     const tryAt = (role: CourtRole, x: number, button: "primary" | "secondary") => {
@@ -423,6 +467,146 @@ describe("luật áp dụng cho người chơi", () => {
     });
     expect(world.phase).toBe("rally");
     expect(reasons).not.toContain("serveClock");
+  });
+});
+
+describe("tự tung bóng rồi nhảy đập", () => {
+  /** Tới lượt người chơi phát bóng: đứng ở `start` mét sau lưới, giữ phím tung bóng và lấy lực `power`, ngắm về `aim`. */
+  const prepare = ({ start = 9.6, power = 0.5, aim = { x: -7.5, z: 1 } } = {}) => {
+    const world = createWorld({ size: 3, firstServer: 0, role: "setter" });
+    run(world, 8, () => world.phase === "serving");
+    const { control, motion } = world.human!;
+    control.random = () => 0;
+    motion.moveTo({ x: start, z: 0, yaw: FACING_NET });
+    control.aim = aim;
+    control.key = "F";
+    control.press("primary");
+    control.charge!.power = power;
+    return { world, control, motion };
+  };
+  /** Thả chuột để tung, rồi chờ tới lúc bóng rời tay và người chơi được chạy. */
+  const toss = (setup: ReturnType<typeof prepare>) => {
+    const { world, control } = setup;
+    const planned = control.getTarget();
+    control.release("primary");
+    control.key = null;
+    run(world, 2, () => control.situation === "tossed" && !control.isServing && world.human!.motion.current === null);
+    return { ...setup, planned, path: world.getPath(0) };
+  };
+  /**
+   * Chạy đà `runSeconds` giây rồi nhảy sao cho lên tới đỉnh đúng lúc bóng rơi ngang tầm tay, và thả chuột
+   * lệch `offset` giây so với nhịp chuẩn. `jumps: false` là đứng dưới sàn mà bấm.
+   */
+  const serve = ({ runSeconds = 0.4, offset = 0, jumps = true, ...options }: Parameters<typeof prepare>[0] & { runSeconds?: number; offset?: number; jumps?: boolean } = {}) => {
+    const tossed = toss(prepare(options));
+    const { world, control, path } = tossed;
+    const index = path.findIndex(({ y }, i) => i > 0 && y <= 3 && path[i - 1].y > 3);
+    const contactAt = world.now + (index + 1) * FIXED_STEP;
+    const jumpAt = contactAt - 0.58;
+    const hits: { kind: HitKind; speed: number; grade: string | undefined; spin: number }[] = [];
+    const reasons: string[] = [];
+    world.onHit = ({ kind, outgoing, grade }) => hits.push({ kind, speed: outgoing.length(), grade, spin: world.ball.spin.length() });
+    world.onPoint = ({ reason }) => reasons.push(reason);
+    let [hasJumped, hasPressed, hasReleased, minX] = [false, false, false, Infinity];
+    run(world, 5, () => {
+      const { now } = world;
+      const isRunning = !hasJumped && now >= jumpAt - runSeconds;
+      world.steer({ ...IDLE, x: isRunning ? -1 : 0 });
+      if (!hasJumped) minX = Math.min(minX, world.human!.motion.placement.x);
+      if (jumps && !hasJumped && now >= jumpAt) {
+        hasJumped = true;
+        control.startJump();
+      }
+      if (!hasPressed && now >= contactAt - 0.4) {
+        hasPressed = true;
+        control.press("primary");
+      }
+      if (hasPressed && !hasReleased && now >= contactAt - 0.1 + offset) {
+        hasReleased = true;
+        if (control.charge) control.charge.power = 0.9;
+        control.release("primary");
+      }
+      return hits.length > 0 || reasons.length > 0;
+    });
+    return { ...tossed, serveHit: hits.at(0), reasons, minX, landing: world.flight?.landing ?? null };
+  };
+
+  it("giữ phím tung bóng: lực càng lớn bóng càng bổng và rơi càng xa về phía đang ngắm, đúng như đường vẽ lúc ngắm", () => {
+    const measure = (power: number, aim?: { x: number; z: number }) => {
+      const { planned, path, control, world } = toss(prepare({ power, aim }));
+      const [drop, shown] = [path.at(-1)!, planned.preview!];
+      // Quả tung thật rơi đúng chỗ đã vẽ, và chỗ ngắm trên sàn chính là chỗ đó.
+      expect(Math.hypot(drop.x - shown.landing.x, drop.z - shown.landing.z)).toBeLessThan(0.1);
+      expect(planned.target).toEqual(shown.landing);
+      expect(shown.inBounds).toBe(true);
+      // Bóng còn trên không thì vẫn thấy phần đường còn lại của nó.
+      expect(control.getTarget().preview?.path.length).toBeGreaterThan(100);
+      expect(world.phase).toBe("serving");
+      return { apex: Math.max(...path.map(({ y }) => y)), forward: 9.6 - drop.x, z: drop.z };
+    };
+    const [soft, high] = [measure(0.1), measure(1)];
+    expect(soft.apex).toBeLessThan(4.2);
+    expect(high.apex).toBeGreaterThan(6);
+    expect(soft.forward).toBeGreaterThan(0.4);
+    expect(high.forward).toBeGreaterThan(soft.forward + 1.5);
+    // Ngắm lệch hẳn sang bên thì bóng được tung sang bên đó; chỉ sát chân thì bóng rơi gần dù tung bổng.
+    expect(measure(1, { x: 9.6, z: 6 }).z).toBeGreaterThan(2);
+    expect(measure(1, { x: 9.6, z: -6 }).z).toBeLessThan(-2);
+    const near = measure(1, { x: 8.8, z: 0 });
+    expect(near.apex).toBeGreaterThan(6);
+    expect(near.forward).toBeLessThan(1.1);
+  });
+
+  it("chạy đà, nhảy rồi thả chuột đúng nhịp thì thành cú phát mạnh và xoáy, rơi đúng chỗ ngắm", () => {
+    const { serveHit, landing, world, control, reasons } = serve();
+    expect(serveHit).toMatchObject({ kind: "serve", grade: "perfect" });
+    expect(world.phase).toBe("rally");
+    expect(reasons).toEqual([]);
+    expect(control.timing).toMatchObject({ label: "Đập phát bóng", result: "perfect" });
+    expect(serveHit!.speed).toBeGreaterThan(24);
+    expect(serveHit!.spin).toBeGreaterThan(40);
+    expect(landing!.inBounds).toBe(true);
+    expect(Math.hypot(landing!.point.x + 7.5, landing!.point.z - 1)).toBeLessThan(0.1);
+    // Đập xong thì trở lại thế bình thường, không còn coi là đang phát bóng.
+    run(world, 1.2);
+    expect(["ground", "air"]).toContain(control.situation);
+  });
+
+  it("đứng nhảy tại chỗ thì bóng nhẹ hơn hẳn chạy đà; thả chuột lệch nhịp thì không còn hoàn hảo", () => {
+    const [standing, running] = [serve({ runSeconds: 0, power: 0.2 }), serve()];
+    expect(standing.serveHit).toMatchObject({ kind: "serve" });
+    expect(running.serveHit!.speed).toBeGreaterThan(standing.serveHit!.speed + 1);
+    expect(running.serveHit!.spin).toBeGreaterThan(standing.serveHit!.spin * 1.1);
+    for (const offset of [-0.13, 0.13]) {
+      const { serveHit, control } = serve({ offset });
+      expect(serveHit?.kind).toBe("serve");
+      expect(serveHit?.grade).not.toBe("perfect");
+      expect(Math.sign(control.timing!.error!)).toBe(Math.sign(offset));
+    }
+  });
+
+  it("chân chưa rời sàn thì không được bước qua vạch cuối sân; không nhảy thì không đập được và bóng rơi là lỗi phát bóng", () => {
+    const { serveHit, reasons, minX, control, world } = serve({ runSeconds: 1.2, jumps: false });
+    expect(serveHit).toBeUndefined();
+    expect(minX).toBeGreaterThan(9);
+    expect(minX).toBeLessThan(9.1);
+    expect(control.timing).toMatchObject({ result: "miss", note: "Nhảy lên rồi mới đập" });
+    expect(reasons).toEqual(["serveFault"]);
+    // Hết lượt thì trở lại như thường, không kẹt ở trạng thái chờ đập.
+    expect(control.situation).not.toBe("tossed");
+    expect(world.phase).toBe("point");
+  });
+
+  it("mỗi quả tung chỉ được nhảy một lần, và không lao người đỡ quả bóng của chính mình", () => {
+    const { world, control, motion } = toss(prepare({ power: 1 }));
+    control.dive({ x: -1, z: 0 });
+    expect(world.human!.motion.current).toBeNull();
+    control.startJump();
+    expect(control.isJumping).toBe(true);
+    run(world, 1.3, () => !control.isJumping && motion.current === null);
+    expect(control.situation).toBe("tossed");
+    control.startJump();
+    expect(control.isJumping).toBe(false);
   });
 });
 

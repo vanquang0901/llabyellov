@@ -1,29 +1,36 @@
-import { ATTRIBUTE_IDS, AVERAGE_ATTRIBUTES, type Attributes } from "./attributes";
+import { ATTRIBUTE_IDS, type Attributes } from "./attributes";
 
 export type StyleId = "balanced" | "attacker" | "defender" | "setter" | "blocker";
 
-/** Các kiểu có tổng chỉ số bằng nhau: hơn ở mặt này thì phải kém ở mặt khác. */
+/**
+ * Các kiểu đều dùng hết `ATTRIBUTE_BUDGET` (tổng 520 điểm, chỉ số cao nhất hơn chỉ số thấp nhất đúng 20 điểm, trừ kiểu
+ * cân bằng): hơn ở mặt này thì phải kém ở mặt khác, và người tự chỉnh không thể có bộ chỉ số nào nhiều điểm hơn.
+ */
 export const PLAYER_STYLES: Record<StyleId, { label: string; note: string; attributes: Attributes }> = {
-  balanced: { label: "Cân bằng", note: "Mặt nào cũng khá, không có điểm yếu rõ", attributes: AVERAGE_ATTRIBUTES },
+  balanced: {
+    label: "Cân bằng",
+    note: "Mặt nào cũng khá, không có điểm yếu rõ",
+    attributes: { power: 0.65, accuracy: 0.65, jump: 0.65, speed: 0.65, reaction: 0.65, technique: 0.65, stamina: 0.65, defense: 0.65 },
+  },
   attacker: {
     label: "Tấn công",
-    note: "Nhảy cao, đập và phát rất mạnh, nhưng đỡ bóng kém",
-    attributes: { power: 0.9, accuracy: 0.55, jump: 0.85, speed: 0.55, reaction: 0.45, technique: 0.6, stamina: 0.5, defense: 0.4 },
+    note: "Nhảy cao, đập và phát mạnh, nhưng phản xạ và đỡ bóng kém hơn",
+    attributes: { power: 0.75, accuracy: 0.65, jump: 0.75, speed: 0.65, reaction: 0.55, technique: 0.7, stamina: 0.6, defense: 0.55 },
   },
   defender: {
     label: "Phòng thủ",
-    note: "Chạy nhanh, với xa, cứu bóng giỏi, nhưng đập yếu và nhảy thấp",
-    attributes: { power: 0.35, accuracy: 0.55, jump: 0.4, speed: 0.75, reaction: 0.8, technique: 0.4, stamina: 0.65, defense: 0.9 },
+    note: "Phản xạ nhanh, với xa, cứu bóng giỏi, nhưng đập yếu và nhảy thấp hơn",
+    attributes: { power: 0.55, accuracy: 0.65, jump: 0.55, speed: 0.7, reaction: 0.75, technique: 0.6, stamina: 0.65, defense: 0.75 },
   },
   setter: {
     label: "Chuyền hai",
-    note: "Chuyền rất chuẩn và khéo tay, nhưng đập yếu, đỡ kém",
-    attributes: { power: 0.35, accuracy: 0.9, jump: 0.5, speed: 0.65, reaction: 0.7, technique: 0.85, stamina: 0.45, defense: 0.4 },
+    note: "Chuyền chuẩn và khéo tay, nhưng đập yếu hơn",
+    attributes: { power: 0.55, accuracy: 0.75, jump: 0.6, speed: 0.65, reaction: 0.7, technique: 0.75, stamina: 0.6, defense: 0.6 },
   },
   blocker: {
     label: "Chắn bóng",
-    note: "Nhảy cao nhất, chắn rộng, nhưng chạy chậm và mau mệt",
-    attributes: { power: 0.7, accuracy: 0.5, jump: 0.95, speed: 0.4, reaction: 0.6, technique: 0.4, stamina: 0.45, defense: 0.8 },
+    note: "Nhảy cao, chắn rộng, nhưng chạy chậm hơn",
+    attributes: { power: 0.7, accuracy: 0.6, jump: 0.75, speed: 0.55, reaction: 0.65, technique: 0.6, stamina: 0.6, defense: 0.75 },
   },
 };
 export const STYLE_IDS = Object.keys(PLAYER_STYLES) as StyleId[];

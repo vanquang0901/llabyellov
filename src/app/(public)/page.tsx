@@ -48,6 +48,12 @@ export default function HomePage() {
         >
           Đăng nhập
         </Link>
+        <Link
+          href={ROUTES.register}
+          className="rounded-md border border-current px-5 py-2.5 font-medium hover:opacity-70"
+        >
+          Tạo tài khoản
+        </Link>
       </div>
     </main>
   );

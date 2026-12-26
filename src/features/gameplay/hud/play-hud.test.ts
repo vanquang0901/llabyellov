@@ -1,9 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ATTRIBUTE_IDS, ATTRIBUTES, AVERAGE_ATTRIBUTES } from "../attributes";
+import { ATTRIBUTE_IDS, ATTRIBUTES, type Attributes } from "../attributes";
 import { DEFAULT_BINDINGS, type Bindings } from "../input/bindings";
 import type { ActionOption, PlayState } from "../play-state";
+import { PLAYER_STYLES } from "../player-styles";
 import { AttributesPanel } from "./attributes-panel";
 import { KeyGuide } from "./key-guide";
 import { PlayHud } from "./play-hud";
@@ -258,10 +259,44 @@ describe("tình trạng người chơi", () => {
 
 describe("bảng chỉ số", () => {
   it("có đủ thanh trượt và đánh dấu kiểu đang chọn", () => {
-    const html = renderToStaticMarkup(createElement(AttributesPanel, { value: AVERAGE_ATTRIBUTES, onChange: () => {} }));
+    const html = renderToStaticMarkup(createElement(AttributesPanel, { value: PLAYER_STYLES.balanced.attributes, onChange: () => {} }));
     for (const id of ATTRIBUTE_IDS) expect(html).toContain(ATTRIBUTES[id].note);
     expect(html.match(/type="range"/g)).toHaveLength(8);
     expect(html.match(/aria-pressed="true"[^>]*>Cân bằng/g)).toHaveLength(1);
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+  });
+
+  it("báo số điểm đã dùng, còn lại và khoảng còn kéo được của từng chỉ số", () => {
+    const toText = (attributes: Attributes) => renderToStaticMarkup(createElement(AttributesPanel, { value: attributes, onChange: () => {} })).replace(/<!-- -->/g, "");
+    const full = toText(PLAYER_STYLES.balanced.attributes);
+    expect(full).toContain("Đã dùng 520/520 điểm");
+    expect(full).toContain("Đã hết điểm");
+    // Hết điểm thì chỉ còn kéo xuống được, tới mức thấp hơn các chỉ số khác 20 điểm.
+    expect(full.match(/được 45–65/g)).toHaveLength(8);
+
+    const spare = toText({ ...PLAYER_STYLES.balanced.attributes, defense: 0.55 });
+    expect(spare).toContain("Đã dùng 510/520 điểm");
+    expect(spare).toContain("Còn 10 điểm");
+    // Bảy chỉ số còn lại được lên tới 75: vừa hết 10 điểm dư, vừa đúng mức hơn chỉ số thấp nhất 20 điểm.
+    expect(spare.match(/được 45–75/g)).toHaveLength(7);
+    expect(spare.match(/được 45–75|được 45–65/g)).toHaveLength(8);
+  });
+
+  it("kéo thanh trượt quá giới hạn thì chỉ số dừng ở mức còn được phép", () => {
+    const changes: Attributes[] = [];
+    const tree = AttributesPanel({ value: { ...PLAYER_STYLES.balanced.attributes, defense: 0.55 }, onChange: (next) => changes.push(next) });
+    const sliders: { props: { id: string; onChange: (event: { target: { value: string } }) => void } }[] = [];
+    const visit = (node: unknown) => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (typeof node !== "object" || node === null || !("props" in node)) return;
+      const { props, type } = node as { type: unknown; props: { children?: unknown; id: string; onChange: never } };
+      if (type === "input") sliders.push({ props });
+      visit(props.children);
+    };
+    visit(tree);
+    sliders.find(({ props }) => props.id === "attribute-power")!.props.onChange({ target: { value: "100" } });
+    sliders.find(({ props }) => props.id === "attribute-defense")!.props.onChange({ target: { value: "0" } });
+    expect(changes[0].power).toBe(0.75);
+    expect(changes[1].defense).toBe(0.45);
   });
 });

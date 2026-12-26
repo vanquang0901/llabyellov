@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from "three";
+import { COURT } from "@/features/arena/dimensions";
 import { FIXED_STEP } from "@/features/ball/ball-simulation";
 import type { Shot } from "@/features/player/clip-types";
 import { getContactPoint } from "@/features/player/solve-pose";
@@ -9,7 +10,7 @@ import { compose, FACING_NET, toCourt, type Placement } from "./placement";
 import { MIN_CROSSING_DEPTH } from "./shot";
 import { getSwing, landsOnTarget, type Skill, type Swing } from "./skills";
 
-const { clamp, degToRad, lerp } = MathUtils;
+const { clamp, degToRad, inverseLerp, lerp } = MathUtils;
 
 /** Vung nhanh nhất có thể khi bấm muộn, và chờ thêm tối đa khi bấm sớm. */
 const MIN_SWING = 0.04;
@@ -42,6 +43,8 @@ export type Strike = {
   /** Giây lệch so với thời điểm lý tưởng: âm là sớm, dương là muộn. */
   error: number;
   grade: Grade;
+  /** Hướng thân người lúc ra đòn mà phương án này được tính cho. */
+  yaw: number;
 };
 /** `unhit`: đã tung bóng phát nhưng không bấm lần thứ hai. `blocked`: luật hoặc tình huống không cho ra đòn này. */
 export type MissReason = "early" | "late" | "far" | "unhit" | "blocked";
@@ -129,7 +132,7 @@ export function findStrike(skill: Skill, path: Vector3[], stance: Stance): Strik
       if (distance > skill.reach || isOverNet) continue;
       const cost = Math.abs(rise) * 4 + distance * 0.4 + Math.abs(delay - swing.seconds);
       if (best && best.cost <= cost) continue;
-      best = { swing, point: ball, delay, shift, rise, error, grade: getGrade(error, distance / skill.reach, window), cost };
+      best = { swing, point: ball, delay, shift, rise, error, grade: getGrade(error, distance / skill.reach, window), cost, yaw };
     }
   }
   if (best) return best;
@@ -137,6 +140,13 @@ export function findStrike(skill: Skill, path: Vector3[], stance: Stance): Strik
   if (error > GOOD_SECONDS) return "late";
   if (isInTime) return "far";
   return error < 0 ? "early" : "late";
+}
+
+/** Chỗ quả bóng rơi xuống tới tầm tay của đòn này khi đứng dưới sàn, để người lao biết quay về hướng nào; null khi chưa có đường bóng. */
+export function getChasePoint(skill: Skill, path: Vector3[]) {
+  const seconds = getCrossing(path, getReachPoint(getSwing(skill, skill.clips[0]), FACING_NET, false).y, null);
+  if (seconds === null) return null;
+  return path[clamp(Math.round(seconds / FIXED_STEP), 1, path.length) - 1];
 }
 
 const FORWARD = Math.PI;
@@ -168,11 +178,27 @@ function getTopspin({ topspin, float, kind }: Skill, power: number, spin: number
 }
 
 /**
- * Cú tấn công rơi đúng chỗ ngắm, lực chỉ làm bóng nhanh hơn. Những cú còn lại thì con trỏ
- * chọn hướng, lực chọn quãng đường, nên bóng chỉ rơi đúng con trỏ khi lực vừa đủ. Bấm sớm thì
- * bóng đi dài và lệch trái, bấm muộn thì ngắn và lệch phải. `spin` từ -1 đến 1.
+ * Cú đập mạnh phải ra bóng mạnh. Lực từ `from` trở xuống thì bóng rơi đúng chỗ ngắm, không qua được lưới ở tốc độ
+ * đó thì đi chậm và bổng hơn. Lực càng quá mức đó thì bóng càng được rơi sâu hơn chỗ ngắm để giữ tốc độ; từ `full`
+ * trở lên thì được rơi sâu tới cách vạch `margin` mét (hoặc bằng bán kính lệch, nếu lớn hơn).
  */
-export function aimShot(skill: Skill, from: { x: number; z: number }, aim: { x: number; z: number }, power: number, error = 0, spin = 0): Shot {
+const DRIVE = { from: 0.3, full: 0.6, margin: 0.5 };
+
+/** Quãng xa nhất dọc hướng bay mà chỗ rơi còn cách các vạch sân đối phương `margin` mét. */
+function getDeepest(from: { x: number; z: number }, heading: number, margin: number) {
+  const [toNet, aside] = [-Math.cos(heading), Math.sin(heading)];
+  const deep = (from.x + COURT.length / 2 - margin) / toNet;
+  const wide = Math.abs(aside) < 1e-6 ? Infinity : (COURT.width / 2 - margin - Math.sign(aside) * from.z) / Math.abs(aside);
+  return Math.min(deep, wide);
+}
+
+/**
+ * Cú tấn công rơi đúng chỗ ngắm, lực chỉ làm bóng nhanh hơn; riêng cú đập đủ mạnh thì giữ tốc độ và rơi sâu hơn
+ * khi cần (`DRIVE`). Những cú còn lại thì con trỏ chọn hướng, lực chọn quãng đường, nên bóng chỉ rơi đúng con
+ * trỏ khi lực vừa đủ. Bấm sớm thì bóng đi dài và lệch trái, bấm muộn thì ngắn và lệch phải. `spin` từ -1 đến 1,
+ * `scatter` là bán kính lệch của cú này.
+ */
+export function aimShot(skill: Skill, from: { x: number; z: number }, aim: { x: number; z: number }, power: number, error = 0, spin = 0, scatter = 0): Shot {
   const slip = Math.sign(error) * clamp((Math.abs(error) - PERFECT_SECONDS) / 0.12, 0, 1);
   const isOnTarget = landsOnTarget(skill);
   const reach = isOnTarget ? clamp(Math.hypot(aim.x - from.x, aim.z - from.z), ...skill.distance) : lerp(...skill.distance, power);
@@ -186,8 +212,12 @@ export function aimShot(skill: Skill, from: { x: number; z: number }, aim: { x: 
   const minDepth = clamp(from.x * MIN_CROSSING.perMetre, MIN_CROSSING.min, MIN_CROSSING.max);
   if (depth > 0 && depth < minDepth) distance = (from.x + minDepth) / toNet;
   const speed = pick(skill.speed);
+  const at = (reach: number): Shot["to"] => [from.x + Math.cos(heading) * reach, from.z + Math.sin(heading) * reach];
+  const drive = skill.kind === "spike" && speed ? clamp(inverseLerp(DRIVE.from, DRIVE.full, power), 0, 1) : 0;
+  const deepest = drive > 0 ? lerp(distance, getDeepest(from, heading, Math.max(DRIVE.margin, scatter)), drive) : 0;
   return {
-    to: [from.x + Math.cos(heading) * distance, from.z + Math.sin(heading) * distance],
+    to: at(distance),
+    deepTo: deepest > distance ? at(deepest) : undefined,
     speed: speed && speed * (1 - 0.15 * Math.abs(slip)),
     // Đã ngắm trúng chỗ rồi thì đánh mạnh hơn là bóng đi thấp và nhanh hơn.
     apex: pick(skill.apex, isOnTarget ? 1 - power : power),

@@ -1,5 +1,6 @@
 import type { CameraShot } from "@/features/arena/create-stage";
 import { getHalfWidth } from "@/features/arena/fit-fov";
+import type { TeamId } from "./sides";
 
 type CameraMode = CameraShot & {
   label: string;
@@ -9,7 +10,10 @@ type CameraMode = CameraShot & {
   backOffFrom?: number;
 };
 
-/** Mọi góc nhìn đều từ phía đội nhà, nên phím W luôn là chạy lên lưới trừ góc truyền hình. */
+/**
+ * Mọi góc nhìn đều tính theo hệ trục của đội đang được xem, nửa sân của đội là +X, nên phím W luôn là chạy lên
+ * lưới trừ góc truyền hình. Đội 1 đứng ở nửa sân -X thì đưa qua `turnShot` để đặt camera về phía họ.
+ */
 export const CAMERA_MODES = {
   baseline: { label: "Sau sân", position: [17.4, 7.6, 0], target: [1.6, 0.5, 0], fov: 43, follow: { x: 0, z: 0.35 }, backOffFrom: 8.6 },
   behind: { label: "Sau lưng", position: [5.4, 3.1, -1.6], target: [-3.2, 1.3, 0], fov: 54, follow: { x: 1, z: 1 } },
@@ -61,6 +65,16 @@ export function getPortraitShot({ x, z }: { x: number; z: number }, { aspect, in
  */
 export function getPanelInset(panel: { left: number; right: number }, area: { left: number; right: number }) {
   return area.right - panel.right > panel.left - area.left ? (panel.right - area.left) / (area.right - area.left) : null;
+}
+
+/**
+ * Đổi góc máy từ hệ trục của `team` sang hệ trục sân: đội 1 thì xoay nửa vòng quanh tâm sân, nên họ nhìn
+ * sân từ phía mình y như đội 0 nhìn từ phía đội 0, còn quả bóng và mọi người vẫn ở đúng chỗ trên sân.
+ */
+export function turnShot(shot: CameraShot, team: TeamId): CameraShot {
+  if (team === 0) return shot;
+  const { position: [px, py, pz], target: [tx, ty, tz], fov } = shot;
+  return { position: [-px, py, -pz], target: [-tx, ty, -tz], fov };
 }
 
 /** `spot` là chỗ đang được camera bám theo. */

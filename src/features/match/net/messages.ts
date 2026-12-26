@@ -1,4 +1,4 @@
-import type { Attributes } from "@/features/gameplay/attributes";
+import { isWithinBudget, type Attributes } from "@/features/gameplay/attributes";
 import { HOME_KIT, parseKit, parseLook, type Kit, type Look } from "@/features/player/look";
 import { BOT_LEVELS, type BotLevel } from "../bot-levels";
 import { TEAM_SIZES, type CourtRole, type Member, type TeamSize } from "../lineup";
@@ -11,14 +11,14 @@ import type { TeamId } from "../sides";
  * Tăng lên khi đổi giao thức, để hai bản web khác nhau không ghép nhầm vào một trận.
  * Riêng khuôn của `hello` và `refuse` phải giữ nguyên mãi, vì hai bản khác nhau báo cho nhau bằng hai tin đó.
  */
-export const PROTOCOL = 4;
+export const PROTOCOL = 14;
 
 export type Triple = [number, number, number];
-/** Vị trí, vận tốc, độ xoáy và độ lắc của bóng ngay sau khi đổi hướng. */
+/** Vị trí, vận tốc, độ xoáy và độ lắc của bóng ngay sau khi đổi hướng, theo hệ trục sân. */
 export type WireLaunch = { p: Triple; v: Triple; s: Triple; f: number };
 /** Tư thế của một người: vị trí, hướng, vận tốc, clip đang chạy và tay lấy đà. */
 export type WirePose = {
-  /** x, z, yaw, vx, vz. */
+  /** x, z, yaw, vx, vz, theo hệ trục riêng của đội người đó (nửa sân của đội là +X), giống hệt số đang giữ ở cả hai máy. */
   at: [number, number, number, number, number];
   /** Tên clip, thời điểm và tốc độ chạy; null khi đi lại tự do. */
   c: [string, number, number] | null;
@@ -30,11 +30,14 @@ export type WirePose = {
 export type WireScore = [number, number, number, number, number, number, TeamId];
 /** Đội thắng pha bóng và lý do. */
 export type WireVerdict = [TeamId, PointReason];
+/** Vệt bóng trên sàn theo máy đã phán quyết: x, z theo hệ trục sân, rồi vệt đó còn chạm vạch (trong sân) hay không. */
+export type WireMark = [number, number, boolean];
 /** `level` là trình độ đồng đội máy, chung cho cả hai đội để không bên nào có lợi. */
 export type Rules = { size: TeamSize; format: FormatId; netHeight: "men" | "women"; level: BotLevel };
 
 /**
- * Mọi toạ độ và số đội đều theo người gửi: nửa sân của họ là +X, đội của họ là 0.
+ * Mọi toạ độ của bóng và mọi số đội đều theo hệ trục sân chung, không theo người gửi hay góc nhìn của ai:
+ * chủ phòng là đội 0 ở nửa sân +X, khách là đội 1 ở nửa sân -X. Bên nhận dùng nguyên, không lật.
  * Tin nào cũng có thể lạc, nên điều gì bên kia buộc phải biết thì nằm trong `ping` hoặc `pose`,
  * hai tin được gửi lặp lại, chứ không chỉ báo một lần lúc nó xảy ra.
  */
@@ -49,11 +52,18 @@ export type NetBody =
   | { t: "ping"; n: number; away: boolean; again: boolean }
   | { t: "pong"; n: number }
   | { t: "bye" }
-  /** `s` là tỉ số của người gửi; `v` là phán quyết của pha `r`, null khi pha đó còn đang đấu. */
-  | { t: "pose"; r: number; s: WireScore; v: WireVerdict | null; a: WirePose[] }
+  /**
+   * `s` là tỉ số của người gửi; `v` là phán quyết của pha `r`, null khi pha đó còn đang đấu;
+   * `spot` là vệt bóng của pha đó trên máy người gửi, null khi bóng không chạm sàn trước lúc có phán quyết.
+   */
+  | { t: "pose"; r: number; s: WireScore; v: WireVerdict | null; spot: WireMark | null; a: WirePose[] }
   | { t: "toss"; r: number; q: number; o: number; b: WireLaunch }
-  | { t: "hit"; r: number; q: number; o: number; k: string; b: WireLaunch; i: Triple; p: number; g: string | null; w: TeamId }
-  | { t: "turn"; r: number; q: number; b: WireLaunch; w: TeamId; touch: boolean }
+  /**
+   * `n`: đường bóng trước đó đã bay được bao nhiêu bước vật lý thì bị cú chạm này cắt ngang. Hai máy cùng chạm
+   * một quả bóng (cùng `q`) thì cú có `n` nhỏ hơn là cú chạm trước và được giữ lại.
+   */
+  | { t: "hit"; r: number; q: number; n: number; o: number; k: string; b: WireLaunch; i: Triple; p: number; g: string | null; w: TeamId }
+  | { t: "turn"; r: number; q: number; n: number; b: WireLaunch; w: TeamId; touch: boolean }
   | { t: "ask" }
   | { t: "state"; r: number; q: number; score: Score };
 /**
@@ -124,19 +134,22 @@ const intact = <T extends object>(repair: (value: unknown) => T): Parse<T> => (v
 const aLook = intact<Look>(parseLook);
 const aKit = intact<Kit>((value) => parseKit(value, HOME_KIT));
 const aLevel = only<number>((value) => typeof value === "number" && value >= 0 && value <= 1);
-const aLineup = listOf(
-  shape<Member>({
-    number: only<number>((value) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 99),
-    role: oneOf<CourtRole>(["setter", "outside", "middle", "opposite"]),
-    isHuman: aBoolean,
-    look: aLook,
-    name: only<string>(isName),
-    attributes: shape<Attributes>({
-      power: aLevel, accuracy: aLevel, jump: aLevel, speed: aLevel, reaction: aLevel, technique: aLevel, stamina: aLevel, defense: aLevel,
-    }),
+const aMember = shape<Member>({
+  number: only<number>((value) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 99),
+  role: oneOf<CourtRole>(["setter", "outside", "middle", "opposite"]),
+  isHuman: aBoolean,
+  look: aLook,
+  name: only<string>(isName),
+  attributes: shape<Attributes>({
+    power: aLevel, accuracy: aLevel, jump: aLevel, speed: aLevel, reaction: aLevel, technique: aLevel, stamina: aLevel, defense: aLevel,
   }),
-  TEAM_SIZES,
-);
+});
+/** Người chơi tự chỉnh chỉ số nên bộ chỉ số của họ phải nằm trong giới hạn chung; cầu thủ máy thì được tuyển ngẫu nhiên. */
+const aFairMember: Parse<Member> = (value) => {
+  const member = aMember(value);
+  return member && (!member.isHuman || isWithinBudget(member.attributes)) ? member : undefined;
+};
+const aLineup = listOf(aFairMember, TEAM_SIZES);
 const aReason = oneOf<PointReason>([
   "kill", "ace", "block", "dropped", "out", "double", "fourTouches", "underNet", "outsideAntenna", "serveFault", "serveClock",
 ]);
@@ -154,14 +167,15 @@ const SHAPES: { [T in NetBody["t"]]: Parse<Omit<Extract<NetBody, { t: T }>, "t">
     r: aCount,
     s: tuple<WireScore>(aCount, aCount, aCount, aCount, aCount, aCount, aTeam),
     v: orNull(tuple<WireVerdict>(aTeam, aReason)),
+    spot: orNull(tuple<WireMark>(aNumber, aNumber, aBoolean)),
     a: listOf(aPose, TEAM_SIZES),
   }),
   toss: shape({ r: aCount, q: aCount, o: aCount, b: aLaunch }),
   hit: shape({
-    r: aCount, q: aCount, o: aCount, k: oneOf(["serve", "spike", "tip", "set", "receive", "dive", "block"]), b: aLaunch, i: aTriple, p: aNumber,
+    r: aCount, q: aCount, n: aCount, o: aCount, k: oneOf(["serve", "spike", "tip", "set", "receive", "dive", "block"]), b: aLaunch, i: aTriple, p: aNumber,
     g: orNull(oneOf(["perfect", "good", "early", "late"])), w: aTeam,
   }),
-  turn: shape({ r: aCount, q: aCount, b: aLaunch, w: aTeam, touch: aBoolean }),
+  turn: shape({ r: aCount, q: aCount, n: aCount, b: aLaunch, w: aTeam, touch: aBoolean }),
   ask: shape({}),
   state: shape({
     r: aCount,

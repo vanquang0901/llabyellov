@@ -47,8 +47,11 @@ const NET_THICKNESS = 0.01;
 /** Lưới là lò xo có giảm chấn: bóng lún vào rồi rơi xuống, không bật như tường. */
 const NET_FREQUENCY = 26;
 const NET_DAMPING = 0.6;
-/** Vết bóng lún trên sàn, nên bóng chạm mép vạch vẫn tính là trong sân. */
-const CONTACT_PATCH = 0.04;
+/**
+ * Bán kính vệt bóng in trên sàn, mét. Quả bóng bị ép xuống sàn để lại một vệt tròn rộng chừng hai phần ba thân bóng;
+ * trọng tài xét trong hay ngoài theo vệt đó chứ không theo tâm bóng.
+ */
+export const BALL_MARK_RADIUS = 0.07;
 const REST_SPEED = 0.2;
 const STICK_DISTANCE = 0.004;
 
@@ -58,8 +61,20 @@ const surfaceVelocity = new Vector3();
 const scratch = new Vector3();
 const spinStep = new Quaternion();
 
-export function isInBounds({ x, z }: { x: number; z: number }) {
-  return Math.abs(x) <= COURT.length / 2 + CONTACT_PATCH && Math.abs(z) <= COURT.width / 2 + CONTACT_PATCH;
+/**
+ * Khoảng hở giữa mép vệt bóng và mép ngoài của vạch sân, mét. Dương là vệt nằm hẳn ngoài sân và cách vạch chừng đó;
+ * âm là vệt còn đè lên sân chừng đó (rơi sâu trong sân thì âm nhiều). Vạch là một phần của sân.
+ */
+export function getLineGap({ x, z }: { x: number; z: number }) {
+  const [deep, wide] = [Math.abs(x) - COURT.length / 2, Math.abs(z) - COURT.width / 2];
+  // Ngoài góc sân thì tính tới đúng cái góc, không phải tới hai đường kéo dài.
+  const outside = Math.hypot(Math.max(deep, 0), Math.max(wide, 0));
+  return (outside > 0 ? outside : Math.max(deep, wide)) - BALL_MARK_RADIUS;
+}
+
+/** Vệt bóng còn chạm vạch, dù chỉ sượt mép ngoài, là bóng trong sân. */
+export function isInBounds(point: { x: number; z: number }) {
+  return getLineGap(point) <= 0;
 }
 
 /** Gia tốc khi bay: trọng lực, lực cản, Magnus và dao động của bóng float. */

@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from "three";
+import { FLOOR } from "@/features/arena/dimensions";
 import type { ClipDef } from "@/features/player/clip-types";
 import { getClip } from "@/features/player/clips";
 import { getEndHeading, getRootMotion } from "./clip-library";
@@ -165,15 +166,20 @@ function placeOnLoop([left, forward]: readonly [number, number], elapsed: number
   };
 }
 
-/** Giới hạn đi lại: nửa sân nhà và khu tự do phía sau, không chui qua lưới. */
-export const BOUNDS = { minX: 0.42, maxX: 11.6, maxZ: 6.4 };
+/**
+ * Giới hạn đi lại: nửa sân nhà và vùng tự do quanh nó, không chui qua lưới. Tính từ hàng rào quanh sàn
+ * nên vùng tự do rộng tới đâu thì chạy được tới đó: cách rào cuối sân 0,4 m, rào bên 1,1 m.
+ */
+export const BOUNDS = { minX: 0.42, maxX: FLOOR.length / 2 - 0.4, maxZ: FLOOR.width / 2 - 1.1 };
 const ACCELERATION = 9;
 /**
- * Tốc độ tối đa theo hướng, m/s: lên lưới, lùi về, ngang sân. Chạy nước rút thì quay người
- * theo hướng chạy, nên hướng nào cũng nhanh như nhau.
+ * Tốc độ tối đa theo hướng, m/s: lên lưới, lùi về, ngang sân. Rảnh tay mà lùi về (`run`) thì quay hẳn người lại
+ * chạy, nên nhanh như lúc lên lưới; đang giữ chuột lấy lực (`guard`) thì mặt vẫn nhìn bóng, lùi là đi giật lùi
+ * nên chậm. Chạy nước rút thì quay người theo hướng chạy, nên hướng nào cũng nhanh như nhau.
  */
-const SPEEDS = {
-  run: { forward: 5, backward: 3, side: 4 },
+export const SPEEDS = {
+  run: { forward: 5, backward: 5, side: 4 },
+  guard: { forward: 5, backward: 3, side: 4 },
   sprint: { forward: 6.4, backward: 6.4, side: 6.4 },
   crouch: { forward: 2.2, backward: 1.8, side: 2.2 },
 };
@@ -193,10 +199,10 @@ export function glide({ x, z }: { x: number; z: number }, velocity: { x: number;
 }
 
 /**
- * Lao, trượt được trườn quá giới hạn đi lại một chút nhưng phải dừng trước hàng rào (x = 12,
- * |z| = 7,5), nếu không lao vài lần liền là xuyên rào ra khán đài.
+ * Lao, trượt được trườn quá giới hạn đi lại một chút nhưng phải dừng trước hàng rào (ở mép sàn),
+ * nếu không lao vài lần liền là xuyên rào ra khán đài.
  */
-const SLIDE_BOUNDS = { maxX: 11.8, maxZ: 7.2 };
+const SLIDE_BOUNDS = { maxX: FLOOR.length / 2 - 0.2, maxZ: FLOOR.width / 2 - 0.3 };
 
 /** Giữ chỗ nằm sau cú lao ở trong hàng rào. Xuất phát từ ngoài sẵn (`from`) thì chỉ được vào, không bị giật về. */
 export function keepInsideBarrier(spot: { x: number; z: number }, from: { x: number; z: number }) {

@@ -190,7 +190,7 @@ describe("cảnh 3D theo cài đặt đồ hoạ", () => {
 
     graphicsSettings.update({ quality: "medium" });
     expect(renderer.pixelRatio).toBe(1.5);
-    expect(key.shadow.mapSize.toArray()).toEqual([1024, 736]);
+    expect(key.shadow.mapSize.toArray()).toEqual([1024, 768]);
     expect(tick(3)).toEqual([{ hasShadowPass: true, pixelRatio: 1.5 }]);
 
     graphicsSettings.update({ quality: "low" });
@@ -201,7 +201,7 @@ describe("cảnh 3D theo cài đặt đồ hoạ", () => {
     graphicsSettings.update({ quality: "high" });
     expect(renderer.pixelRatio).toBe(2);
     expect(key.castShadow).toBe(true);
-    expect(key.shadow.mapSize.toArray()).toEqual([2048, 1456]);
+    expect(key.shadow.mapSize.toArray()).toEqual([2048, 1536]);
     expect(tick(3)).toEqual([{ hasShadowPass: true, pixelRatio: 2 }]);
 
     // Đổi trần khung hình không đổi gì về hình ảnh nên không vẽ lại.

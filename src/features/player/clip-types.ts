@@ -19,6 +19,11 @@ export type Shot = {
   toHeight?: number;
   /** Chọn một trong hai: tốc độ rời tay (m/s) hoặc độ cao đỉnh đường bóng (m). */
   speed?: number;
+  /**
+   * Cú đập mạnh giữ tốc độ: ở tốc độ `speed` mà bóng không qua được lưới để rơi đúng `to` thì chỗ rơi lùi sâu dần
+   * về phía điểm này, tới khi vừa qua lưới. Không có thì giữ chỗ rơi và bóng phải đi chậm, bổng hơn.
+   */
+  deepTo?: CourtPoint;
   apex?: number;
   /** rad/s, dương là topspin. */
   topspin?: number;

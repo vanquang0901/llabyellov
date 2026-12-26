@@ -30,6 +30,8 @@ type Props = {
   onStart: () => void;
   /** Phần tạo phòng và vào phòng của chế độ đấu với bạn. */
   lobby: ReactNode;
+  /** Dải tài khoản: cấp độ của người chơi, hoặc lời nhắc đăng nhập. Không hiện khi chỉ xem máy đấu. */
+  account: ReactNode;
   /** Đã mở phòng thì thể thức và đội hình không đổi được nữa. */
   isLocked: boolean;
 };
@@ -43,7 +45,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function MatchSetup({ ref, section, onSection, settings, lineups, onChange, onShuffle, onStart, lobby, isLocked }: Props) {
+export function MatchSetup({ ref, section, onSection, settings, lineups, onChange, onShuffle, onStart, lobby, account, isLocked }: Props) {
   const { mode, size, format, level, homeLevel, role, attributes, netHeight } = settings;
   const [home, away] = TEAM_NAMES[mode];
   const roles = getRoleOptions(size);
@@ -126,7 +128,8 @@ export function MatchSetup({ ref, section, onSection, settings, lineups, onChang
           </Field>
         </div>
       )}
-      <div className="border-t border-white/15 p-4">
+      <div className="flex flex-col gap-3 border-t border-white/15 p-4">
+        {mode !== "watch" && account}
         {mode === "online" ? lobby : (
           <button
             type="button"
