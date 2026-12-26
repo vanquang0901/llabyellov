@@ -17,9 +17,9 @@ const withName = (name: unknown) => ({ ...join, lineup: [{ ...lineup[0], name },
 const withLook = (change: object) => ({ ...join, lineup: [{ ...lineup[0], look: { ...lineup[0].look, ...change } }, ...lineup.slice(1)] });
 
 describe("đội hình gửi qua mạng", () => {
-  it("giao thức đã lên phiên bản mới, để bản cũ (chưa có cấp Hell, hoặc Hell chưa đọc đường bóng, chưa chuyền nhanh, chưa giữ lưới) bị từ chối ngay từ lời chào", () => {
+  it("giao thức đã lên phiên bản mới, để bản cũ (chưa có cấp Hell, hoặc Hell chưa đọc đường bóng, chưa chuyền nhanh, chưa giữ lưới, hoặc chưa cấp nào đỡ bằng phản xạ) bị từ chối ngay từ lời chào", () => {
     // Hai máy cùng mô phỏng cầu thủ máy: khác cách chơi là hai màn hình ra hai trận khác nhau.
-    expect(PROTOCOL).toBe(12);
+    expect(PROTOCOL).toBe(14);
   });
 
   describe("chỉ số của người chơi phải nằm trong giới hạn chung", () => {

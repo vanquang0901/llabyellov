@@ -14,7 +14,11 @@ import type { Spot } from "./formation";
 /** Việc đang làm. `flight` là đường bóng mà việc này được tính cho; bóng đổi hướng thì việc hết hiệu lực. */
 export type Job =
   | { kind: "go"; spot: Spot }
-  | { kind: "play"; flight: number; skill: Skill; spot: Spot; aim: Spot; power: number; contactAt: number; releaseAt: number }
+  | {
+      kind: "play"; flight: number; skill: Skill; spot: Spot; aim: Spot; power: number; contactAt: number; releaseAt: number;
+      /** Đỡ bằng phản xạ: đứng nguyên chỗ đưa tay ra, không ai được chen vào nhận bóng thay. */
+      isReflex?: boolean;
+    }
   | {
       kind: "spike"; flight: number; skill: Skill; contact: Vector3; aim: Spot; power: number;
       /** Chỗ thân người phải ở lúc tay chạm bóng, và chỗ lùi ra đứng chờ lấy đà. */

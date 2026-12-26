@@ -35,6 +35,11 @@ const DIG_BAND = { top: 1.4, bottom: 0.8 };
 const READ_SECONDS = 0.3;
 const DIVE_RANGE = 2.5;
 const CHASE_SPEED = 6;
+/**
+ * Người đứng đúng đường bóng thì khỏi cần đọc hướng: bóng đi ngang họ trong vòng `reach` mét, từ sát sàn tới ngang đầu,
+ * là họ đưa tay ra đỡ bằng phản xạ, miễn bóng tới sau `seconds` giây kể từ lúc đập.
+ */
+const REFLEX = { top: 2, bottom: 0.25, reach: 0.8, seconds: 0.18 };
 /** Người đỡ dư `at` giây thì năm ăn năm thua; cứ lệch thêm `width` giây là cán cân nghiêng hẳn về một bên. */
 const EDGE = { at: -0.004, width: 0.02 };
 /** Bóng qua lưới cách tay chắn dưới `sure` mét thì chắc chắn chạm tay, xa hơn `clear` mét thì lọt hẳn. */
@@ -50,13 +55,15 @@ export function getDigMargin(path: readonly Vector3[], defenders: readonly Spot[
   let [margin, hasCrossed] = [-Infinity, false];
   for (let i = 0; i < path.length; i += STRIDE) {
     const { x, y, z } = path[i];
-    if (x >= 0 || y > DIG_BAND.top) continue;
-    if (y < DIG_BAND.bottom) break;
-    hasCrossed = true;
-    const spare = (i + 1) * FIXED_STEP - READ_SECONDS;
+    if (x >= 0 || y > REFLEX.top) continue;
+    if (y < REFLEX.bottom) break;
+    const seconds = (i + 1) * FIXED_STEP;
+    const isInBand = y <= DIG_BAND.top && y >= DIG_BAND.bottom;
+    if (isInBand) hasCrossed = true;
     for (const defender of defenders) {
-      const run = Math.max(0, Math.hypot(defender.x - x, defender.z - z) - DIVE_RANGE) / CHASE_SPEED;
-      margin = Math.max(margin, spare - run);
+      const gap = Math.hypot(defender.x - x, defender.z - z);
+      if (gap <= REFLEX.reach) margin = Math.max(margin, seconds - REFLEX.seconds);
+      if (isInBand) margin = Math.max(margin, seconds - READ_SECONDS - Math.max(0, gap - DIVE_RANGE) / CHASE_SPEED);
     }
   }
   return hasCrossed ? margin : Infinity;

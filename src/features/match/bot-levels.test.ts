@@ -21,12 +21,12 @@ describe("các cấp độ của máy", () => {
   });
 
   it("cấp càng cao thì chạy càng nhanh, nhìn chỗ trống và lên chắn càng nhiều, bám đội hình và tính toán càng kỹ", () => {
-    for (const trait of ["pace", "vision", "block", "cover", "craft", "finish"] as const) expect(isRising(read(trait))).toBe(true);
+    for (const trait of ["pace", "vision", "block", "cover", "craft", "finish", "reflex"] as const) expect(isRising(read(trait))).toBe(true);
   });
 
   it("các mức là xác suất hoặc tỉ lệ thì nằm trong khoảng 0–1", () => {
     for (const level of ORDER) {
-      for (const trait of ["pace", "power", "vision", "block", "cover", "craft", "finish", "quick", "net"] as const) {
+      for (const trait of ["pace", "power", "vision", "block", "cover", "craft", "finish", "quick", "net", "reflex"] as const) {
         expect(BOT_LEVELS[level][trait]).toBeGreaterThanOrEqual(0);
         expect(BOT_LEVELS[level][trait]).toBeLessThanOrEqual(1);
       }
@@ -49,6 +49,14 @@ describe("các cấp độ của máy", () => {
 
   it("chỉ Hell cử người giữ lưới ở sân hai người; ba cấp còn lại vẫn để cả hai lùi sâu", () => {
     expect(ORDER.filter((level) => BOT_LEVELS[level].net > 0)).toEqual(["hell"]);
+  });
+
+  it("cấp nào cũng biết đỡ bằng phản xạ cú đập bay thẳng vào người; Khó và Hell lần nào cũng đưa tay, Dễ và Vừa hay bị bất ngờ", () => {
+    const [easy, normal, hard, hell] = read("reflex");
+    expect(easy).toBeGreaterThan(0);
+    expect(normal).toBeGreaterThan(easy);
+    expect(hard).toBeGreaterThan(normal);
+    expect([hard, hell]).toEqual([1, 1]);
   });
 
   it("cấp nào cũng biết ít nhất một kiểu phát bóng, và từ Khó trở lên chỉ phát những kiểu khó đỡ", () => {

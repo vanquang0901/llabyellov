@@ -3,8 +3,8 @@ import { COURT } from "@/features/arena/dimensions";
 import { FIXED_STEP } from "@/features/ball/ball-simulation";
 import { seededRandom } from "@/lib/random";
 import { isEliteLevel, type BotLevel } from "./bot-levels";
-import { getRunSeconds } from "./bot-planning";
-import type { Spot } from "./formation";
+import { findReflex, getRunSeconds, HIGH_DIG, PASS } from "./bot-planning";
+import { SETTER_SPOT, type Spot } from "./formation";
 import { buildLineup, type TeamSize } from "./lineup";
 import { FORMATS } from "./match-rules";
 import { MatchWorld } from "./match-world";
@@ -219,5 +219,76 @@ describe("giữ lưới ở sân 2 người", () => {
     const { spikes, blocked } = watchAttacks("hard", 2, 15);
     expect(spikes).toBeGreaterThan(40);
     expect(blocked / spikes).toBeLessThan(0.05);
+  }, 120_000);
+});
+
+/**
+ * Một trận giữa hai cấp, chỉ xét những cú đập trong sân của đội `attack` không gặp tay chắn mà lúc bóng rời tay đập đã
+ * có người bên kia đứng nguyên chỗ cũng với tới: có bao nhiêu cú như thế (`straight`), bao nhiêu cú bên kia chạm được
+ * (`dug`) và bao nhiêu cú không ai vung tay (`idle`).
+ */
+function watchDigs(levels: readonly [BotLevel, BotLevel], attack: 0 | 1, size: TeamSize, seed: number) {
+  const world = createMatch(levels, size, seed);
+  let [straight, dug, idle] = [0, 0, 0];
+  let open: { team: 0 | 1; flight: number } | null = null;
+  const close = (isDug: boolean) => {
+    if (!open) return;
+    const { team, flight } = open;
+    if (isDug) dug++;
+    else if (!world.bots[team].bots.some(({ triedFlight }) => triedFlight === flight)) idle++;
+    open = null;
+  };
+  world.onHit = ({ kind }, { team }) => {
+    close(team === open?.team);
+    const landing = world.flight?.landing?.point;
+    if (kind !== "spike" || team !== attack || !landing || Math.abs(landing.x) > COURT.length / 2 || Math.abs(landing.z) > COURT.width / 2) return;
+    const other = team === 0 ? 1 : 0;
+    const defenders = world.teams[other];
+    if (defenders.some(({ control }) => control.isJumping)) return;
+    const path = world.getPath(other);
+    const canReach = ({ control, motion: { placement } }: (typeof defenders)[number]) =>
+      [PASS, HIGH_DIG].some((skill) => findReflex(control.tune(skill), path, world.now, placement, SETTER_SPOT));
+    if (!defenders.some(canReach)) return;
+    straight++;
+    open = { team: other, flight: world.flight!.id };
+  };
+  world.onPoint = () => close(false);
+  while (world.now < 3000 && world.phase !== "finished") world.tick();
+  return { straight, dug, idle };
+}
+
+/** Mỗi trận chỉ có chừng mười cú đập đi qua tầm tay một người đứng yên, nên gộp ba cỡ đội cho đủ mẫu. Đội thứ hai là đội đập. */
+async function poolDigs(levels: readonly [BotLevel, BotLevel]) {
+  const sets = ([3, 4, 6] as const).map((size) => watchDigs(levels, 1, size, 21));
+  const sum = (key: keyof (typeof sets)[number]) => sets.reduce((total, set) => total + set[key], 0);
+  if (process.env.BOT_QUALITY_LOG) (await import("node:fs")).appendFileSync(process.env.BOT_QUALITY_LOG, `${levels[1]}->${levels[0]} ${JSON.stringify(sets)}\n`);
+  return { straight: sum("straight"), dug: sum("dug"), idle: sum("idle") };
+}
+
+/**
+ * Cú đập của Hell tới tầm tay người đỡ sau chừng 0,2 giây, sớm hơn lúc cả đội Khó nhận ra hướng bóng (0,22–0,28 giây).
+ * Trước khi có cú đỡ phản xạ, bóng bay thẳng vào người mà đội Khó chỉ đỡ được chừng một phần mười, còn lại phần lớn là
+ * đứng im không kịp vung tay. Cấp Vừa trước cú đập của cấp Khó cũng vậy: đứng im khoảng 80% số lần.
+ */
+describe("đỡ bằng phản xạ cú đập bay thẳng vào người", () => {
+  it("cấp Khó đỡ được một phần đáng kể cú đập của Hell, và không còn đứng im nhìn bóng", async () => {
+    const { straight, dug, idle } = await poolDigs(["hard", "hell"]);
+    expect(straight).toBeGreaterThan(25);
+    expect(dug / straight).toBeGreaterThan(0.2);
+    expect(idle / straight).toBeLessThan(0.1);
+  }, 120_000);
+
+  it("cấp Vừa trước cú đập của cấp Khó: phần lớn số lần có đưa tay ra, nhưng vẫn có lúc bị bất ngờ đứng im", async () => {
+    const { straight, idle } = await poolDigs(["normal", "hard"]);
+    expect(straight).toBeGreaterThan(25);
+    expect(idle / straight).toBeLessThan(0.55);
+    expect(idle / straight).toBeGreaterThan(0.15);
+  }, 120_000);
+
+  it("hàng thủ Hell đỡ được phần lớn những cú đập như thế của chính đội Hell", async () => {
+    const { straight, dug, idle } = watchDigs(["hell", "hell"], 1, 4, 21);
+    if (process.env.BOT_QUALITY_LOG) (await import("node:fs")).appendFileSync(process.env.BOT_QUALITY_LOG, `hell->hell 4 21 ${JSON.stringify({ straight, dug, idle })}\n`);
+    expect(straight).toBeGreaterThan(15);
+    expect(dug / straight).toBeGreaterThan(0.5);
   }, 120_000);
 });

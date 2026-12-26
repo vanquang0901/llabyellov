@@ -4,7 +4,7 @@ import { BOUNDS } from "@/features/gameplay/actor-motion";
 import { FACING_NET } from "@/features/gameplay/placement";
 import { CROUCH_SECONDS, MAX_JUMP_DRIFT } from "@/features/gameplay/player-control";
 import { findSkill, getSwing, type Skill } from "@/features/gameplay/skills";
-import { getFacing, getReachPoint } from "@/features/gameplay/strike";
+import { findStrike, getFacing, getReachPoint } from "@/features/gameplay/strike";
 import type { Spot } from "./formation";
 
 const { clamp, inverseLerp, lerp } = MathUtils;
@@ -13,6 +13,7 @@ const BACK_ROW_TAKEOFF = 3.25;
 const GRAVITY = 9.81;
 
 export const PASS = findSkill("ground", "primary", null)!;
+export const HIGH_DIG = findSkill("ground", "secondary", "R")!;
 export const SET = findSkill("ground", "primary", "Q")!;
 export const HIGH_SET = findSkill("ground", "secondary", "Q")!;
 export const QUICK_SET = findSkill("ground", "primary", "E")!;
@@ -79,6 +80,24 @@ export function findStand(skill: Skill, path: Vector3[], now: number, aim: Spot)
     if (getDistance(spot, { x, z }) < skill.reach) return { ...contact, skill, spot };
   }
   return null;
+}
+
+export type Reflex = { skill: Skill; contactAt: number; releaseAt: number; stretch: number };
+
+/**
+ * Đứng nguyên tại `spot` mà vung tay đúng nhịp thì đòn này có chạm được bóng không, tính đúng theo luật chạm bóng của
+ * người chơi. Trả về lúc nên thả chuột và tay phải với xa bao nhiêu mét (`stretch`); null khi bóng không đi qua tầm tay.
+ */
+export function findReflex(skill: Skill, path: Vector3[], now: number, spot: Spot, aim: Spot): Reflex | null {
+  const swing = getSwing(skill, skill.clips[0]);
+  const cross = findDescent(path, getReachPoint(swing, FACING_NET, false).y, now);
+  if (!cross) return null;
+  const releaseAt = Math.max(now, cross.at - swing.seconds);
+  const yaw = getFacing(skill, spot, aim);
+  const rest = path.slice(Math.round((releaseAt - now) / FIXED_STEP));
+  const strike = findStrike(skill, rest, { placement: { x: spot.x, z: spot.z, yaw }, yaw, velocity: { x: 0, z: 0 }, getLift: null, maxDelay: Infinity });
+  if (typeof strike !== "object") return null;
+  return { skill, contactAt: releaseAt + strike.delay, releaseAt, stretch: Math.hypot(strike.shift.x, strike.shift.z) };
 }
 
 /** Lực cần có để bóng đi được `distance` mét. */

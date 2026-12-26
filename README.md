@@ -105,18 +105,19 @@ Mục "Người chơi" của màn hình thiết lập chọn nhân vật; trận
 
 - **Luật** nằm trong `match-rules.ts` (điểm, set, xoay vòng) và `rally-rules.ts` (chạm bóng, lỗi). `MatchWorld` ghép luật, bóng và người thành một trận, không phụ thuộc trình duyệt nên test được cả trận. Chưa bắt lỗi chạm lưới và sai vị trí. Hàng sau định chắn hoặc đập từ trong vạch 3 m thì đòn bị chặn ngay lúc bấm, kèm lý do (`gameplay/action-rules.ts`). Đội hình trong trận chưa có libero; luật của libero thử được ở sân thử.
 - **Máy chơi** bấm đúng những nút mà người chơi có: `BotTeam` quyết định ai làm gì, `BotAthlete` chạy tới và canh giờ. Trình độ là bảng số trong `bot-levels.ts`; chi tiết ở mục [Máy chơi](#máy-chơi).
-- **Đấu qua mạng** dùng Supabase Broadcast, không cần tạo bảng. Mỗi máy tự tính cả trận và là trọng tài cho nửa sân của mình; `net/match-relay.ts` chỉ gửi tư thế người, cú chạm bóng và phán quyết. Phán quyết mang theo cả vệt bóng trên sàn, nên hai máy luôn vẽ cùng một vệt và cùng một kết luận trong hay ngoài. Hai máy dùng chung một hệ toạ độ sân và một cách đánh số đội: chủ phòng là đội 0 ở nửa sân +X, khách là đội 1 ở nửa sân −X, nên toạ độ bóng, số đội và tỉ số đi trên dây không phải lật. Chỉ camera là khác: máy của đội 1 nhìn từ đầu sân bên kia (`turnShot` trong `camera-modes.ts`), còn bảng điểm luôn xếp đội mình bên trái. Ngoại hình, tên và đồng phục của mỗi đội đi kèm đội hình lúc vào phòng; màu áo tính theo số đội nên ai cũng thấy mỗi đội mặc cùng một bộ. Động tác ăn mừng không được gửi đi: mỗi máy tự cho diễn từ phán quyết điểm. Đổi cấu trúc tin trong `net/messages.ts`, hoặc đổi cách máy chơi (hai máy cùng mô phỏng cầu thủ máy, nên phải chơi giống hệt nhau), thì tăng `PROTOCOL` (hiện là 12); hai máy khác bản không vào chung phòng được. Đội hình gửi lên mà người chơi có chỉ số vượt giới hạn chung thì bị từ chối ngay lúc đọc tin (`aFairMember`), nên không ai mang chỉ số tự sửa vào phòng được. Hai bên cùng chạm một quả bóng trước khi nghe tin của nhau thì cú chạm ở chỗ sớm hơn trên đường bóng được giữ (`n` trong tin `hit` và `turn`), bên còn lại bỏ cú của mình; chỉ khi trùng đúng một bước mới giữ cú của chủ phòng. Phòng mở cho bất kỳ ai có mã, nên đừng gửi thông tin cá nhân qua kênh này.
+- **Đấu qua mạng** dùng Supabase Broadcast, không cần tạo bảng. Mỗi máy tự tính cả trận và là trọng tài cho nửa sân của mình; `net/match-relay.ts` chỉ gửi tư thế người, cú chạm bóng và phán quyết. Phán quyết mang theo cả vệt bóng trên sàn, nên hai máy luôn vẽ cùng một vệt và cùng một kết luận trong hay ngoài. Hai máy dùng chung một hệ toạ độ sân và một cách đánh số đội: chủ phòng là đội 0 ở nửa sân +X, khách là đội 1 ở nửa sân −X, nên toạ độ bóng, số đội và tỉ số đi trên dây không phải lật. Chỉ camera là khác: máy của đội 1 nhìn từ đầu sân bên kia (`turnShot` trong `camera-modes.ts`), còn bảng điểm luôn xếp đội mình bên trái. Ngoại hình, tên và đồng phục của mỗi đội đi kèm đội hình lúc vào phòng; màu áo tính theo số đội nên ai cũng thấy mỗi đội mặc cùng một bộ. Động tác ăn mừng không được gửi đi: mỗi máy tự cho diễn từ phán quyết điểm. Đổi cấu trúc tin trong `net/messages.ts`, hoặc đổi cách máy chơi (hai máy cùng mô phỏng cầu thủ máy, nên phải chơi giống hệt nhau), thì tăng `PROTOCOL` (hiện là 14); hai máy khác bản không vào chung phòng được. Đội hình gửi lên mà người chơi có chỉ số vượt giới hạn chung thì bị từ chối ngay lúc đọc tin (`aFairMember`), nên không ai mang chỉ số tự sửa vào phòng được. Hai bên cùng chạm một quả bóng trước khi nghe tin của nhau thì cú chạm ở chỗ sớm hơn trên đường bóng được giữ (`n` trong tin `hit` và `turn`), bên còn lại bỏ cú của mình; chỉ khi trùng đúng một bước mới giữ cú của chủ phòng. Phòng mở cho bất kỳ ai có mã, nên đừng gửi thông tin cá nhân qua kênh này.
 - **Lưu lượng**: mỗi người gửi khoảng 12 tin một giây trong lúc đấu. Kiểm tra hạn mức Realtime của gói Supabase trước khi mở cho nhiều người.
 
 ### Máy chơi
 
-Có bốn cấp: **Dễ**, **Vừa**, **Khó** và **Hell**. Cấp nào cũng dùng chung một bộ não (`match/bot-team.ts`), chỉ khác bảng số trong `bot-levels.ts`: phản xạ, độ lệch khi canh giờ và ngắm, tốc độ chạy, mức nhìn ra chỗ trống, mức lên chắn, `cover` (bám đội hình động tới đâu), `craft` (bao nhiêu phần quyết định được tính kỹ) `finish` (có đọc đường bóng trước khi đập không), `quick` (có chơi bài chuyền nhanh không) và `net` (ở sân hai người có cử người giữ lưới không); ba mức cuối hiện chỉ Hell có.
+Có bốn cấp: **Dễ**, **Vừa**, **Khó** và **Hell**. Cấp nào cũng dùng chung một bộ não (`match/bot-team.ts`), chỉ khác bảng số trong `bot-levels.ts`: phản xạ, độ lệch khi canh giờ và ngắm, tốc độ chạy, mức nhìn ra chỗ trống, mức lên chắn, `cover` (bám đội hình động tới đâu), `craft` (bao nhiêu phần quyết định được tính kỹ), `finish` (có đọc đường bóng trước khi đập không), `quick` (có chơi bài chuyền nhanh không), `net` (ở sân hai người có cử người giữ lưới không) và `reflex` (bao nhiêu phần số lần đỡ được bằng phản xạ cú đập bay thẳng vào người). `finish`, `quick` và `net` hiện chỉ Hell có; `reflex` cấp nào cũng có, cấp thấp thì hay bị bất ngờ hơn.
 
 | Việc | Máy làm thế nào |
 | --- | --- |
 | Không bỏ bóng trước mặt | Mỗi quả bóng được giao cho người tới kịp nhất, kể cả khi không ai chắc kịp (không còn chuyện cả đội đứng nhìn). Người đang vung tay hoặc đang chạy đà đập thì giữ bóng của mình, không ai giành. Bóng xa thì chạy nước rút, có chừa lại thể lực; còn kịp thì đứng lại lấy lực, không kịp thì vừa chạy vừa đánh với lực nhỏ hơn. Canh giờ lệch tới đâu cũng không thả tay muộn tới mức vung trượt bóng dễ |
 | Chuyền hai | Chọn người đập trước rồi mới chuyền: chỉ chuyền cho người kịp chạy đà tới điểm đập, chuyền sát hay xa lưới tuỳ chỗ họ đang đứng. Chỉ hàng trước được chuyền; hàng sau vẫn tự lên đập khi bóng rơi vào tầm, miễn là giậm nhảy sau vạch 3 m. Không ai kịp đập thì chuyền bổng cho đồng đội đưa bóng sang |
 | Đập | Người đập lùi ra lấy đà nếu còn thời gian, rồi chỉnh tốc độ chạy theo bóng để điểm cao nhất của cú nhảy rơi đúng điểm đập. Nhắm vào chỗ xa người đỡ nhất; thấy sau tay chắn không có ai thì bỏ nhỏ. Riêng Hell chọn hướng theo cách khác, xem bên dưới |
+| Đỡ cú đập bay thẳng vào người | Bóng vừa rời tay đập mà đường bóng đi qua tầm tay của một người đang đứng thì người đó đưa tay ra ngay, không chờ cả đội phân việc (Khó và Hell: lần nào cũng vậy; Vừa: 6 trên 10 lần; Dễ: 3 trên 10 lần): đệm bóng nếu bóng từ ngang hông trở xuống, đỡ cao tay nếu bóng ngang ngực, ngang đầu. Xem "Đỡ bằng phản xạ" bên dưới |
 | Đội hình phòng thủ | `match/tactics.ts`: khi đối phương chuẩn bị đập, người không lên chắn dàn quanh điểm đập theo thứ tự chéo sân, dọc biên, cuối sân, sau tay chắn (bóng bỏ nhỏ), chéo gắt. Mỗi người nhận chỗ gần mình nhất sao cho cả đội chạy ít nhất (`assignSpots`), nên không ai chạy cắt mặt ai |
 | Bọc lót | Đồng đội lên đập thì những người còn lại đứng thành vòng sau lưng người đập để cứu bóng bị chắn bật lại (`getCoverSpots`). Đồng đội đỡ bước một thì có một người lùi ra sau lưng họ (`getBackupSpot`) |
 | Phát bóng | Cấp càng cao càng hay phát vào chỗ xa mọi người đỡ nhất |
@@ -128,11 +129,42 @@ Cấp thấp vẫn mắc lỗi, nhưng là lỗi của người mới chơi: ph�
 Hell còn **đọc đường bóng trước khi đập** (`match/finishing.ts`), thay cho việc tìm chỗ sân đang trống:
 
 - Từ lúc nhận đường chuyền, người đập chạy thử 18 hướng đập bằng đúng phép tính vẽ đường ngắm cho người chơi (`MatchWorld.preview`), mỗi nhịp vật lý một hướng để không dồn việc vào một khung hình.
-- Khi đã ở trên không và nhìn thấy tay chắn, họ chấm điểm từng hướng bằng ba thứ nhân với nhau: phần vòng sai số còn trong sân, khả năng bóng lọt qua tay chắn (tính cả việc tay chắn nhảy lên khi đang chạy thì còn trôi ngang), và khả năng bóng xuống tới tầm đỡ trước khi có người kịp vung tay.
+- Khi đã ở trên không và nhìn thấy tay chắn, họ chấm điểm từng hướng bằng ba thứ nhân với nhau: phần vòng sai số còn trong sân, khả năng bóng lọt qua tay chắn (tính cả việc tay chắn nhảy lên khi đang chạy thì còn trôi ngang), và khả năng bóng xuống tới tầm đỡ trước khi có người kịp vung tay. Người đứng đúng đường bóng (bóng đi ngang họ trong vòng 0,8 m, từ sát sàn tới ngang đầu) thì được coi là kịp nếu bóng tới họ sau 0,18 giây, vì họ đỡ bằng phản xạ; người đập vì vậy tránh đập thẳng vào người, trừ người đứng sát lưới.
 - Chuyền hai của Hell chuyền sát lưới hơn (0,9 m thay vì 1,2 m), vì chạm bóng càng gần lưới thì cú đập càng cắm và càng dễ vòng qua tay chắn mà bóng vẫn nhanh.
 - Hell không bỏ nhỏ nữa: đo trên hơn 600 cú bỏ nhỏ giữa hai đội Hell thì gần như không cú nào ăn điểm, vì bóng bỏ nhỏ bay lâu gấp mấy lần cú đập.
 
 Các ngưỡng trong `finishing.ts` lấy từ số đo: ở cấp Hell, cú đập xuống tới tầm đỡ sớm hơn chừng 0,25 giây thì không ai chạm kịp, ở mức 0,3 giây thì năm ăn năm thua, lâu hơn 0,4 giây thì luôn bị cứu; tay chắn chạm được bóng khi đứng cách đường bóng dưới 0,55 m và không chạm được khi cách từ 0,8 m. Một cầu thủ Hell không bị chắn vì vậy rất khó đỡ; muốn cản thì phải lên chắn.
+
+**Đỡ bằng phản xạ** (`reflex` trong `bot-levels.ts`, `digByReflex` trong `bot-team.ts`, `findReflex` trong `bot-planning.ts`). Cú đập của Hell tới tầm tay người đỡ sau chừng 0,2 giây. Bình thường một đội phải nhận ra hướng bóng, thêm một nhịp đọc cú đập, rồi mới phân người đỡ: ở cấp Khó là 0,22–0,28 giây, tức là sau khi bóng đã đi qua. Trước đây vì vậy bóng Hell bay thẳng vào một người cấp Khó thì mười quả họ chỉ đỡ được một, phần lớn là đứng im.
+
+- Bóng vừa rời tay đập, đội xét từng người đang đứng dưới sàn: đứng nguyên chỗ mà vung tay đúng nhịp thì tay có gặp bóng không, tính bằng đúng luật chạm bóng của người chơi (`findStrike`). "Đệm bóng" với được bóng cao 0,25–1,25 m, "Đỡ bóng cao" với được bóng 1,5–2 m. Hai người cùng với tới thì bóng là của người phải với ít hơn.
+- Người đó giương tay ngay và thả đúng nhịp, nhưng không sớm hơn quãng phản xạ của cấp mình (Dễ 0,25–0,33 giây, Vừa 0,21–0,29 giây, Khó 0,14–0,2 giây, Hell 0,11–0,15 giây, mệt thì chậm hơn). Bóng tới sớm hơn thế thì họ vung trễ và bóng lọt: thời gian cứu rất ngắn, đỡ được hay không là ở nhịp.
+- Không ai chen vào nhận bóng thay trong lúc đó; những người còn lại vẫn bọc lót sau lưng người đỡ.
+- Người chơi không bị máy điều khiển hộ. Người cầm chuột đứng đúng đường bóng vẫn đỡ được cú đập của Hell nếu thả chuột trong khoảng 0,22–0,26 giây ngay sau khi tay đập chạm bóng (cú đập của Khó: 0,33 giây); thả trước lúc đó thì tay vung theo đường chuyền cũ và trượt.
+- `reflex` là phần số lần phản xạ này bật lên: Khó và Hell là 1, Vừa 0,6, Dễ 0,3. Những lần còn lại là bị bất ngờ: không ai đưa tay, cả đội nhận ra hướng bóng rồi mới đỡ như trước, nên bóng nhanh thì vẫn đứng nhìn. Cấp thấp vì vậy vẫn thủng lưới kiểu người mới chơi, chỉ là ít hơn trước.
+
+| Cú đập không gặp tay chắn, hai đội đấu nhau (4 cỡ đội, mỗi cỡ 3–8 trận) | Trước | Nay |
+| --- | --- | --- |
+| Hell đập, Khó đỡ: bóng sượt qua người dưới 0,4 m | đỡ được 11%, 72% là đứng im | đỡ được 40%, 2% đứng im, còn lại vung trễ |
+| Hell đập, Khó đỡ: bóng cách người 0,4–0,8 m | 12% | 29% |
+| Hell đập, Khó đỡ: mọi cú đập (kể cả cú gặp tay chắn) ăn điểm | 82% | 68% |
+| Khó đập, Khó đỡ: bóng sượt qua người dưới 0,4 m | đỡ được 23% | 66% |
+| Hell đập, Hell đỡ: bóng sượt qua người dưới 0,4 m | đỡ được 37% | 65% |
+| Hell đập, Hell đỡ: phần cú đập sượt qua người dưới 0,4 m | 28% | 11% (người đập đã biết né) |
+| Khó đập, Vừa đỡ: bóng sượt qua người dưới 0,4 m | đỡ được 5%, 89% là đứng im | đỡ được 15%, 48% đứng im |
+| Khó đập, Vừa đỡ: mọi cú đập ăn điểm | 76% | 69% |
+| Vừa đập, Vừa đỡ: bóng sượt qua người dưới 0,4 m | đỡ được 10%, 64% là đứng im | đỡ được 27%, 23% đứng im |
+| Vừa đập, Dễ đỡ: bóng sượt qua người dưới 0,4 m | đỡ được 7%, 75% là đứng im | đỡ được 10%, 66% đứng im |
+| Dễ đập, Dễ đỡ: bóng sượt qua người dưới 0,4 m | đỡ được 22%, 46% là đứng im | đỡ được 27%, 36% đứng im |
+
+Hàng thủ cấp Khó đỡ tốt hơn nên pha bóng giữa hai đội Khó dài ra: 6,1 / 10,3 / 12,7 / 14,8 lần chạm mỗi điểm ở đội 2, 3, 4 và 6 người (trước: 5,4 / 7,7 / 9,2 / 12,9), và cú đập của Khó ăn điểm 70% / 39% / 34% / 21% (trước: 80% / 57% / 53% / 30%). Đã thử cho phản xạ nhanh hơn 20%: cấp Khó đỡ được 56% thay vì 40%, nhưng pha bóng giữa hai đội Hell ở đội 4 và 6 người dài thêm một phần tư, nên không dùng.
+
+Ở hai cấp dưới, mức `reflex` được chọn sao cho độ khó gần như giữ nguyên:
+
+- **Vừa đấu Vừa**: pha bóng dài hơn một chút, 5,8 / 6,1 / 6,9 / 8,4 lần chạm mỗi điểm (trước: 5,0 / 6,1 / 6,1 / 7,4), cú đập ăn điểm 78% / 69% / 67% / 48% (trước: 83% / 73% / 69% / 56%).
+- **Dễ đấu Dễ**: không đổi ngoài sai số của phép đo, 4,7 / 5,1 / 5,4 / 5,7 lần chạm (trước: 5,1 / 5,2 / 5,2 / 5,9), cú đập ăn điểm 78% / 71% / 65% / 58% (trước: 78% / 69% / 64% / 60%). Cú đập của Dễ chậm, người đỡ vốn đã kịp nhận ra hướng bóng; phản xạ chỉ thêm được ít.
+- **Thứ bậc giữa các cấp** không đổi (mỗi cặp 24 set, 6 set cho mỗi cỡ đội, đổi bên sân luân phiên): Vừa thắng Dễ 23/24 set, tỉ số trung bình 24,8–15,0 (trước: 23/24, 25,7–17,4); Khó thắng Vừa 24/24, 25–11,2 (trước: 25–10,1); Khó thắng Dễ 24/24, 25–7,5 (trước: 25–7,6); Hell thắng Vừa 24/24, 25–3,5 (trước: 25–3,1).
+- Đã thử mức cao hơn (Dễ 0,5, Vừa 0,8): cấp Vừa không đỡ thêm được bao nhiêu, còn pha bóng của Dễ ở đội 6 người dài từ 5,9 lên 6,9 lần chạm và cú đập của Dễ chỉ còn ăn điểm 47%, tức là cấp Dễ khó ghi điểm hẳn lên, nên không dùng.
 
 Ở đội 3, 4 và 6 người, Hell còn chơi **bài chuyền nhanh** (`quick` trong `bot-levels.ts`, `sendEarly` và `aimQuick` trong `bot-team.ts`). Đường chuyền thường bay 1,2–1,8 giây, đủ cho hàng chắn dựng xong:
 
@@ -149,28 +181,28 @@ Các ngưỡng trong `finishing.ts` lấy từ số đo: ở cấp Hell, cú đ�
 - Người chơi cũng được tính: bạn đang ở lưới thì đồng đội máy lùi về lo phía sau, bạn lùi sâu thì đồng đội máy lên giữ lưới. Máy không điều khiển nhân vật của bạn.
 - Kết quả giữa hai đội Hell: 81% cú đập gặp tay chắn, và cú đập ăn điểm 67% thay vì 91%. Phần giảm chủ yếu nhờ tay chắn (14% cú đập chạm tay chắn, 10% đánh ra ngoài khi né tay chắn); một người thủ phía sau vẫn hiếm khi đỡ được cú đập đã lọt qua.
 
-Các con số trong `bot-levels.ts`, `bot-team.ts` và `finishing.ts` được chỉnh bằng cách cho máy tự đấu với nhau hàng trăm set trong `MatchWorld` rồi đếm kết quả, không phải bằng học máy. `bot-quality.test.ts` giữ lại phép đo đó: tỉ lệ điểm mất vì bóng rơi trong sân dù có người kịp chạy tới phải dưới ngưỡng của từng cấp, Hell phải thắng Khó cách biệt, mỗi lần đập phải có người bọc sau lưng, pha bóng giữa hai đội Hell không được dài quá ngưỡng, ở đội 3, 4 và 6 người Hell phải có những cú đập sau đường chuyền nhanh mà không gặp tay chắn, và ở sân 2 người phần lớn cú đập của đối phương phải gặp tay chắn của Hell.
+Các con số trong `bot-levels.ts`, `bot-team.ts` và `finishing.ts` được chỉnh bằng cách cho máy tự đấu với nhau hàng trăm set trong `MatchWorld` rồi đếm kết quả, không phải bằng học máy. `bot-quality.test.ts` giữ lại phép đo đó: tỉ lệ điểm mất vì bóng rơi trong sân dù có người kịp chạy tới phải dưới ngưỡng của từng cấp, Hell phải thắng Khó cách biệt, mỗi lần đập phải có người bọc sau lưng, pha bóng giữa hai đội Hell không được dài quá ngưỡng, ở đội 3, 4 và 6 người Hell phải có những cú đập sau đường chuyền nhanh mà không gặp tay chắn, ở sân 2 người phần lớn cú đập của đối phương phải gặp tay chắn của Hell, cú đập của Hell đi qua tầm tay một người cấp Khó thì họ phải đỡ được một phần đáng kể và không được đứng im, còn cấp Vừa trước cú đập của cấp Khó thì phần lớn số lần phải đưa tay ra nhưng vẫn có lúc bị bất ngờ.
 
 | Bóng rơi dù có người kịp tới (% số điểm; mỗi ô là 4 set 25 điểm, hai đội cùng cấp) | 2 người | 3 người | 4 người | 6 người |
 | --- | --- | --- | --- | --- |
-| Dễ, trước → sau | 16,8 → 2,5 | 17,7 → 3,3 | 23,7 → 4,1 | 18,9 → 7,7 |
-| Vừa, trước → sau | 13,5 → 0,5 | 5,9 → 3,7 | 9,6 → 2,2 | 9,8 → 1,7 |
-| Khó, trước → sau | 22,3 → 0 | 5,9 → 2,2 | 14,1 → 0,5 | 10,1 → 0,6 |
-| Hell | 0,5 | 0 | 0,5 | 5,9 |
+| Dễ, trước → sau | 16,8 → 3,7 | 17,7 → 4,4 | 23,7 → 6,9 | 18,9 → 8,1 |
+| Vừa, trước → sau | 13,5 → 0 | 5,9 → 2,7 | 9,6 → 1,6 | 9,8 → 2,2 |
+| Khó, trước → sau | 22,3 → 0 | 5,9 → 0 | 14,1 → 1,1 | 10,1 → 0,5 |
+| Hell | 0 | 0 | 1,1 | 0 |
 
-Ở dòng Hell, những quả bị tính là "rơi dù có người kịp tới" đều là cú đập chạm sàn sau 0,26–0,36 giây ngay cạnh một người đỡ: họ đứng gần nhưng không đủ thời gian vung tay. Con số ở đội 6 người là 2,2% trước khi có bài chuyền nhanh.
+Ở dòng Hell và dòng Khó, những quả còn bị tính là "rơi dù có người kịp tới" đều là cú đập chạm sàn sau chừng 0,3 giây ngay cạnh một người đỡ đã vung tay nhưng trễ. Trước khi có cú đỡ phản xạ, con số của Hell ở đội 6 người là 5,9%. Cột "sau" của dòng Dễ đo trên 10 set mỗi ô thay vì 4, vì ở cấp này 4 set cho kết quả lệch nhau tới 3–4 điểm phần trăm giữa hai lần đo; cũng 10 set đó mà tắt phản xạ thì ra 3,5 / 3,8 / 4,6 / 7,9, tức là phản xạ không làm cấp Dễ bỏ bóng nhiều hơn hay ít hơn ngoài sai số.
 
-Bảng dưới là hai đội Hell đấu nhau qua ba bản: **A** chưa đọc đường bóng, **B** đọc đường bóng và chuyền sát lưới, **C** là bản hiện nay (thêm chuyền nhanh và giữ lưới). A và B đo 3 set 25 điểm mỗi ô, C đo 4 set; chênh nhau dưới một phần mười thì coi như bằng.
+Bảng dưới là hai đội Hell đấu nhau qua bốn bản: **A** chưa đọc đường bóng, **B** đọc đường bóng và chuyền sát lưới, **C** thêm chuyền nhanh và giữ lưới, **D** là bản hiện nay (thêm đỡ bằng phản xạ, người đập né người đứng đúng đường bóng). A và B đo 3 set 25 điểm mỗi ô, C và D đo 4 set; chênh nhau dưới một phần mười thì coi như bằng.
 
-| A → B → C | 2 người | 3 người | 4 người | 6 người |
+| A → B → C → D | 2 người | 3 người | 4 người | 6 người |
 | --- | --- | --- | --- | --- |
-| Số lần chạm bóng mỗi điểm | 6,0 → 4,6 → 5,4 | 17,7 → 6,3 → 5,9 | 19,3 → 7,7 → 8,2 | 32,8 → 12,4 → 10,6 |
-| Thời gian mỗi pha bóng, giây | 6,5 → 4,6 → 5,4 | 21,0 → 6,5 → 5,8 | 22,7 → 8,0 → 8,1 | 39,2 → 13,1 → 10,3 |
-| Cú đập ăn điểm | 79% → 91% → 67% | 30% → 60% → 61% | 27% → 49% → 43% | 12% → 29% → 34% |
-| Bản C: phần cú đập tới sau đường chuyền nhanh | không chơi | 12% | 18% | 32% |
-| Bản C: cú đập sau chuyền nhanh / sau chuyền thường ăn điểm | – / 67% | 63% / 61% | 51% / 41% | 53% / 25% |
+| Số lần chạm bóng mỗi điểm | 6,0 → 4,6 → 5,4 → 5,7 | 17,7 → 6,3 → 5,9 → 7,0 | 19,3 → 7,7 → 8,2 → 8,5 | 32,8 → 12,4 → 10,6 → 11,0 |
+| Thời gian mỗi pha bóng, giây | 6,5 → 4,6 → 5,4 → 5,9 | 21,0 → 6,5 → 5,8 → 7,1 | 22,7 → 8,0 → 8,1 → 8,4 | 39,2 → 13,1 → 10,3 → 10,7 |
+| Cú đập ăn điểm | 79% → 91% → 67% → 64% | 30% → 60% → 61% → 53% | 27% → 49% → 43% → 40% | 12% → 29% → 34% → 32% |
+| Bản D: phần cú đập tới sau đường chuyền nhanh | không chơi | 15% | 22% | 35% |
+| Bản D: cú đập sau chuyền nhanh / sau chuyền thường ăn điểm | – / 64% | 61% / 51% | 36% / 42% | 52% / 21% |
 
-Bài chuyền nhanh có ích nhất ở đội 6 người, nơi cú đập sau đường chuyền thường gặp trung bình 1,4 tay chắn; ở đội 3 người hàng chắn vốn mỏng (0,4 tay) nên gần như không khác. Không cú đập nào sau đường chuyền nhanh gặp tay chắn.
+Bài chuyền nhanh có ích nhất ở đội 6 người, nơi cú đập sau đường chuyền thường gặp trung bình 1,3 tay chắn; ở đội 3 và 4 người hàng chắn vốn mỏng (0,4 và 0,9 tay) nên khác biệt nhỏ, có khi còn nằm trong sai số của phép đo. Không cú đập nào sau đường chuyền nhanh gặp tay chắn.
 
 Những cách đã thử để cú đập không gặp tay chắn dễ đỡ hơn, đều bỏ:
 
@@ -179,7 +211,7 @@ Những cách đã thử để cú đập không gặp tay chắn dễ đỡ hơ
 - Giảm lực đập: phải giảm tới 0,8 mới thấy rõ, khi đó pha bóng 6 người dài hơn cả bản B và cú phát cũng yếu theo.
 - Chỉ giảm lực khi không thấy tay chắn: những cú đó chạm bóng sát lưới nên vẫn ăn điểm 63–100%, cao hơn cả cú đánh hết lực.
 
-Pha bóng của Hell ngắn hơn cấp Khó ở mọi cỡ đội (Khó: 5,7 / 8,6 / 10,5 / 14,6 giây), và số điểm kết thúc bằng một lần chạm ba không đưa nổi bóng sang lưới vẫn dưới 1%. Ở đội 6 người, khoảng 29% cú đập của Hell chạm tay chắn (bản B: khoảng 40%). Đã thử cho Hell chuyền cả cho hàng sau lên đập: máy đập hợp lệ nhưng hỏng bóng nhiều hơn hẳn, nên chưa dùng.
+Pha bóng của Hell ngắn hơn cấp Khó ở mọi cỡ đội (Khó: 6,6 / 12,0 / 14,7 / 17,1 giây), và số điểm kết thúc bằng một lần chạm ba không đưa nổi bóng sang lưới vẫn dưới 1%. Ở đội 6 người, khoảng 29% cú đập của Hell chạm tay chắn (bản B: khoảng 40%). Đã thử cho Hell chuyền cả cho hàng sau lên đập: máy đập hợp lệ nhưng hỏng bóng nhiều hơn hẳn, nên chưa dùng.
 
 ### Tài khoản và cấp độ
 

@@ -47,14 +47,20 @@ export type BotTraits = {
    * đập để kịp nhảy chắn, người kia một mình lo phía sau. 0 là cả hai cùng lùi sâu, không ai kịp lên chắn.
    */
   net: number;
+  /**
+   * Xác suất đỡ bằng phản xạ một cú đập bay thẳng vào chỗ mình đứng, 0–1: bóng đi qua tầm tay thì đưa tay ra ngay sau
+   * quãng `reaction`, không chờ thêm nhịp đọc hướng cú đập và nhịp cả đội phân việc. Những lần còn lại là bị bất ngờ: phải
+   * chờ đủ các nhịp đó, nên bóng tới nhanh thì đứng ngay đường bóng cũng không kịp vung tay.
+   */
+  reflex: number;
   serves: readonly (SkillKey | null)[];
 };
 
 export const BOT_LEVELS = {
-  easy: { reaction: 0.29, timing: 0.06, aim: 0.95, pace: 0.86, power: 0.5, vision: 0.15, block: 0.15, judgement: 0.6, cover: 0.3, craft: 0, finish: 0, quick: 0, net: 0, serves: [null, "E"] },
-  normal: { reaction: 0.25, timing: 0.045, aim: 0.6, pace: 0.94, power: 0.75, vision: 0.45, block: 0.32, judgement: 0.35, cover: 0.55, craft: 0.3, finish: 0, quick: 0, net: 0, serves: [null, "Q", null, "Space"] },
-  hard: { reaction: 0.17, timing: 0.027, aim: 0.35, pace: 1, power: 1, vision: 0.85, block: 0.5, judgement: 0.15, cover: 0.8, craft: 0.65, finish: 0, quick: 0, net: 0, serves: ["Q", "Space", "R", "T"] },
-  hell: { reaction: 0.13, timing: 0.014, aim: 0.18, pace: 1, power: 0.95, vision: 1, block: 0.8, judgement: 0.05, cover: 1, craft: 1, finish: 1, quick: 1, net: 1, serves: ["Q", "Space", "R", "T"] },
+  easy: { reaction: 0.29, timing: 0.06, aim: 0.95, pace: 0.86, power: 0.5, vision: 0.15, block: 0.15, judgement: 0.6, cover: 0.3, craft: 0, finish: 0, quick: 0, net: 0, reflex: 0.3, serves: [null, "E"] },
+  normal: { reaction: 0.25, timing: 0.045, aim: 0.6, pace: 0.94, power: 0.75, vision: 0.45, block: 0.32, judgement: 0.35, cover: 0.55, craft: 0.3, finish: 0, quick: 0, net: 0, reflex: 0.6, serves: [null, "Q", null, "Space"] },
+  hard: { reaction: 0.17, timing: 0.027, aim: 0.35, pace: 1, power: 1, vision: 0.85, block: 0.5, judgement: 0.15, cover: 0.8, craft: 0.65, finish: 0, quick: 0, net: 0, reflex: 1, serves: ["Q", "Space", "R", "T"] },
+  hell: { reaction: 0.13, timing: 0.014, aim: 0.18, pace: 1, power: 0.95, vision: 1, block: 0.8, judgement: 0.05, cover: 1, craft: 1, finish: 1, quick: 1, net: 1, reflex: 1, serves: ["Q", "Space", "R", "T"] },
 } as const satisfies Record<string, BotTraits>;
 export type BotLevel = keyof typeof BOT_LEVELS;
 

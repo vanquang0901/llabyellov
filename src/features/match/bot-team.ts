@@ -9,8 +9,8 @@ import { getChance, getLegalTarget, getNeededPower } from "@/features/gameplay/t
 import type { Athlete } from "./athlete";
 import { BotAthlete, type Job } from "./bot-athlete";
 import {
-  aimSet, findDescent, findStand, getApproachStart, getAttackSeconds, getPeakDelay, getRunSeconds, getServeReach, getSpikeHeight, getSpikeSpot,
-  HIGH_SET, PASS, planApproach, QUICK_SET, ROLL_SHOT, SET, SPIKE, TIP, type Stand,
+  aimSet, findDescent, findReflex, findStand, getApproachStart, getAttackSeconds, getPeakDelay, getRunSeconds, getServeReach, getSpikeHeight, getSpikeSpot,
+  HIGH_DIG, HIGH_SET, PASS, planApproach, QUICK_SET, type Reflex, ROLL_SHOT, SET, SPIKE, TIP, type Stand,
 } from "./bot-planning";
 import { BOT_LEVELS, type BotLevel, type BotTraits } from "./bot-levels";
 import { FINISH_AIMS, pickLane } from "./finishing";
@@ -80,6 +80,11 @@ const HUMAN_RESCUE = -0.2;
  * Đã giữ lưới thì cứ giữ, trừ khi đồng đội đang gần lưới hơn họ quá `keep` mét.
  */
 const KEEPER = { x: 1.3, maxZ: 3.3, deep: 5.8, keep: 1 };
+/**
+ * Đỡ bằng phản xạ: cú đập đi qua tầm tay của một người đang đứng yên thì người đó khỏi cần nhận ra hướng bóng rồi mới
+ * chạy, chỉ việc đưa tay ra: đệm bóng nếu bóng từ ngang hông trở xuống, đỡ cao tay nếu bóng ngang ngực, ngang đầu.
+ */
+const REFLEX_SKILLS = [PASS, HIGH_DIG];
 /** Bóng đập từ xa lưới hơn mức này thì khỏi chắn. */
 const BLOCK_DEPTH = 3.6;
 const SPIKE_FLIGHT_SPEED = 20;
@@ -296,6 +301,40 @@ export class BotTeam {
     if (isOurs) this.follow(flight, now);
     else this.hitter = this.hit = null;
     this.quick = null;
+    if (!isOurs && flight.kind === "spike") this.digByReflex(flight, now);
+  }
+
+  /**
+   * Cú đập bay thẳng vào chỗ một người đang đứng: người đó đỡ bằng phản xạ ngay, không chờ cả đội nhận ra hướng bóng.
+   * Vẫn phải canh nhịp như mọi cú đỡ, và tay không thể vung sớm hơn quãng phản xạ: bóng tới nhanh hơn thế thì vung trễ.
+   * Cấp càng thấp càng hay bị bất ngờ (`reflex`): lần đó không ai đưa tay, cả đội nhận ra hướng bóng rồi mới đỡ như cũ.
+   */
+  private digByReflex(flight: Flight, now: number) {
+    const { reflex, reaction } = this.traits;
+    if (reflex <= 0 || this.leaves) return;
+    const path = this.world.getPath(this.team);
+    let [taker, dig]: [BotAthlete | null, Reflex | null] = [null, null];
+    for (const bot of this.bots) {
+      const { control, motion: { placement } } = bot.athlete;
+      if (bot.isHuman || control.isJumping || control.freeAt > now) continue;
+      const aim = this.getPassTarget(bot.athlete);
+      for (const skill of REFLEX_SKILLS) {
+        const option = findReflex(control.tune(skill), path, now, placement, aim);
+        // Hai người cùng với tới thì bóng là của người phải với tay ít hơn.
+        if (option && (!dig || option.stretch < dig.stretch)) [taker, dig] = [bot, option];
+      }
+    }
+    if (!taker || !dig || this.random() >= reflex) return;
+    const { athlete } = taker;
+    const { x, z } = athlete.motion.placement;
+    const aim = this.blur(this.getPassTarget(athlete), 0.5);
+    // Tay vung được sớm nhất sau đúng quãng phản xạ như với mọi đường bóng khác, càng mệt càng chậm; chỉ bớt được nhịp
+    // đọc hướng cú đập và nhịp cả đội phân việc.
+    const earliest = now + (reaction * (0.85 + 0.3 * this.random())) / athlete.control.reflexes;
+    taker.assign({
+      kind: "play", flight: flight.id, skill: dig.skill, spot: { x, z }, aim, power: this.getPower(taker, dig.skill, { x, z }, aim),
+      contactAt: dig.contactAt, releaseAt: Math.max(earliest, dig.releaseAt + this.slip(taker, "receive")), isReflex: true,
+    });
   }
 
   /**
@@ -386,6 +425,7 @@ export class BotTeam {
   /** Đã vào việc với đường bóng này tới mức không đổi người được nữa. */
   private isCommitted({ job, athlete, isHuman, triedFlight }: BotAthlete, flight: Flight) {
     if (job?.kind === "spike" && !job.isEarly && job.flight === flight.id && (job.isRunning || athlete.control.isJumping)) return true;
+    if (job?.kind === "play" && job.isReflex && job.flight === flight.id) return true;
     return athlete.isStriking && (isHuman || triedFlight === flight.id);
   }
 

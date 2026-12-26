@@ -18,9 +18,19 @@ const lane = (to: Spot, seconds: number, chance = 1): Lane => ({ aim: to, path: 
 const DEEP: Spot = { x: -7, z: 3 };
 
 describe("người đỡ có kịp chạm bóng không", () => {
-  it("bóng cắm xuống trong 0,25 giây thì người đứng ngay chỗ bóng rơi cũng không kịp vung tay", () => {
-    expect(getDigMargin(fly(DEEP, 0.25), [{ x: -6, z: 3 }])).toBeLessThan(-0.05);
-    expect(getOpenChance(fly(DEEP, 0.25), [{ x: -6, z: 3 }])).toBeGreaterThan(0.9);
+  it("bóng cắm xuống trong 0,25 giây thì người đứng cách đường bóng một mét rưỡi không kịp đọc hướng rồi vung tay", () => {
+    expect(getDigMargin(fly(DEEP, 0.25), [{ x: -6, z: 1.5 }])).toBeLessThan(-0.05);
+    expect(getOpenChance(fly(DEEP, 0.25), [{ x: -6, z: 1.5 }])).toBeGreaterThan(0.9);
+  });
+
+  it("cũng quả bóng 0,25 giây đó mà bay thẳng vào chỗ một người đang đứng thì họ đưa tay ra đỡ bằng phản xạ", () => {
+    expect(getDigMargin(fly(DEEP, 0.25), [{ x: -6, z: 3 }])).toBeGreaterThan(0.02);
+    expect(getOpenChance(fly(DEEP, 0.25), [{ x: -6, z: 3 }])).toBeLessThan(0.25);
+  });
+
+  it("bóng tới sớm hơn quãng phản xạ thì đứng ngay đường bóng cũng không kịp: đập vào người đứng sát lưới vẫn ăn điểm", () => {
+    // Người này đứng cách lưới 2 m, bóng đi ngang đầu họ sau chưa đầy 0,1 giây.
+    expect(getOpenChance(fly(DEEP, 0.25), [{ x: -2, z: 3 }])).toBeGreaterThan(0.9);
   });
 
   it("bóng bay nửa giây thì người đứng trong tầm lao cứu chạm kịp", () => {
