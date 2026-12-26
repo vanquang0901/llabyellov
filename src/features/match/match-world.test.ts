@@ -237,9 +237,14 @@ describe("thể lực trong trận", () => {
     const world = createWorld({ size: 4, levels: ["hard", "hard"], format: FORMATS.full });
     const read = () => world.athletes.map(({ control }) => control.stamina.value);
     let [points, lowest, wasLive] = [0, 1, false];
+    /** Mức thể lực thấp nhất của từng pha bóng. */
+    const lows: number[] = [];
+    let low = 1;
     let before = read();
     world.onPoint = () => {
       points++;
+      lows.push(low);
+      low = 1;
       expect(read()).toEqual(world.athletes.map(() => 1));
     };
     run(world, 200, () => {
@@ -248,6 +253,7 @@ describe("thể lực trong trận", () => {
       if (isLive && wasLive) {
         now.forEach((value, i) => expect(value).toBeLessThanOrEqual(before[i]));
         lowest = Math.min(lowest, ...now);
+        low = Math.min(low, ...now);
       }
       [wasLive, before] = [isLive, now];
       return false;
@@ -255,7 +261,9 @@ describe("thể lực trong trận", () => {
     expect(points).toBeGreaterThan(8);
     // Pha bóng dài thì có người mất hơn một phần tư thể lực, đủ để chậm chân thấy rõ.
     expect(lowest).toBeLessThan(0.75);
-    expect(lowest).toBeGreaterThan(0.1);
+    // Hai đội máy mức Khó giằng co vài chục chạm thì có người cạn sức, nhưng đó phải là chuyện hiếm: phần lớn các pha
+    // bóng kết thúc khi ai cũng còn sức.
+    expect(lows.filter((value) => value > 0.1).length).toBeGreaterThan(lows.length * 0.8);
   });
 
   it("đội máy đã mệt thì nhận ra đường bóng chậm hơn: cùng một quả phát, đội cạn thể lực bắt đầu chạy đón muộn hơn đội còn khoẻ", () => {
@@ -281,8 +289,10 @@ describe("thể lực trong trận", () => {
 
 describe("ai mắc lỗi", () => {
   it("đội mất điểm vì lỗi thì pha bóng ghi lại người mắc lỗi: người của đội thua đã chạm bóng sau cùng; điểm do đối phương ghi thì không ai lỗi", () => {
-    // Máy mức Dễ đánh hỏng nhiều kiểu: ra ngoài, phát hỏng, để rơi trên sân mình.
-    const world = createWorld({ size: 4, levels: ["easy", "easy"], format: FORMATS.full });
+    // Máy mức Dễ đánh hỏng nhiều kiểu: ra ngoài, phát hỏng, để rơi trên sân mình. Lỗi thưa, nên đấu tới khi gom đủ vài lần.
+    const world = createWorld({ size: 4, levels: ["easy", "easy"], format: FORMATS.bestOf5 });
+    const isFaultReason = (reason: string) => !["kill", "ace", "block"].includes(reason);
+    const countFaults = () => [...seen].filter(([reason]) => isFaultReason(reason)).reduce((sum, [, count]) => sum + count, 0);
     const seen = new Map<string, number>();
     let named = 0;
     let last: { team: number; order: number } | null = null;
@@ -306,13 +316,13 @@ describe("ai mắc lỗi", () => {
       if (reason === "serveFault" || reason === "serveClock") expect(culprit).toBe(server);
       else if (last?.team === culprit.team) expect(culprit.order).toBe(last.order);
     };
-    run(world, 300);
-    const faults = [...seen].filter(([reason]) => !["kill", "ace", "block"].includes(reason)).reduce((sum, [, count]) => sum + count, 0);
+    run(world, 3000, () => countFaults() >= 6 || world.phase === "finished");
+    const faults = countFaults();
     expect(faults).toBeGreaterThan(4);
-    expect(new Set([...seen.keys()].filter((reason) => !["kill", "ace", "block"].includes(reason))).size).toBeGreaterThan(1);
+    expect(new Set([...seen.keys()].filter(isFaultReason)).size).toBeGreaterThan(1);
     // Gần như lỗi nào cũng quy được cho một người.
     expect(named).toBeGreaterThan(faults * 0.8);
-  });
+  }, 30_000);
 });
 
 describe("ai chạm bóng trước", () => {

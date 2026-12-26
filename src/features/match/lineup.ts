@@ -1,4 +1,4 @@
-import { ATTRIBUTE_IDS, type AttributeId, type Attributes } from "@/features/gameplay/attributes";
+import { ATTRIBUTE_BUDGET, ATTRIBUTE_IDS, type AttributeId, type Attributes } from "@/features/gameplay/attributes";
 import type { Role } from "@/features/player/clip-types";
 import { HAIR_COLORS, randomLook, type BodyType, type Look } from "@/features/player/look";
 import { seededRandom } from "@/lib/random";
@@ -68,6 +68,40 @@ export function createSquad(random: () => number, reserved: number | null): Prof
       ATTRIBUTE_IDS.map((name, i) => [name, Math.min(1, 0.4 + random() * 0.35 + (i === strong ? 0.25 : 0))]),
     ) as Attributes;
     return { number, attributes };
+  });
+}
+
+/**
+ * Cầu thủ hạng tinh nhuệ lệch khỏi mức đều (65 điểm mỗi chỉ số) bao nhiêu điểm theo vai: cộng trừ luôn bằng nhau nên
+ * tổng vẫn đúng `ATTRIBUTE_BUDGET.total`, và chỗ cao nhất hơn chỗ thấp nhất không quá 18 điểm, còn chừa 2 điểm cho
+ * phần xê dịch riêng của từng người.
+ */
+const ELITE_BUILDS: Record<CourtRole, Partial<Record<AttributeId, number>>> = {
+  setter: { technique: 8, accuracy: 8, speed: 6, reaction: 2, power: -10, jump: -6, stamina: -4, defense: -4 },
+  outside: { power: 8, defense: 6, jump: 6, speed: 2, technique: -8, stamina: -6, accuracy: -4, reaction: -4 },
+  middle: { jump: 10, reaction: 6, power: 6, defense: 2, speed: -8, stamina: -8, accuracy: -4, technique: -4 },
+  opposite: { power: 10, jump: 8, accuracy: 4, defense: -8, stamina: -6, speed: -4, technique: -4 },
+};
+/** Câu lạc bộ tinh nhuệ tuyển đủ người cho mọi vai, vai nào cũng có người dự bị. */
+const ELITE_SQUAD: readonly CourtRole[] = ["setter", "outside", "middle", "opposite", "outside", "middle", "setter", "opposite", "outside"];
+
+/**
+ * Danh sách cầu thủ máy hạng tinh nhuệ: ai cũng dùng hết đúng số điểm người chơi được dùng (`ATTRIBUTE_BUDGET`: tổng 520,
+ * chỉ số cao nhất hơn chỉ số thấp nhất không quá 20) và dồn điểm vào đúng những mặt vai của mình cần.
+ */
+export function createEliteSquad(random: () => number, reserved: number | null): Profile[] {
+  const numbers = Array.from({ length: 20 }, (_, i) => i + 1).filter((number) => number !== reserved);
+  const even = ATTRIBUTE_BUDGET.total / ATTRIBUTE_IDS.length;
+  return ELITE_SQUAD.map((role) => {
+    const [number] = numbers.splice(Math.floor(random() * numbers.length), 1);
+    const points = ATTRIBUTE_IDS.map((name) => even + (ELITE_BUILDS[role][name] ?? 0));
+    // Mỗi người xê dịch một chút cho khỏi giống hệt nhau: chuyển từng điểm giữa hai chỉ số, nên tổng không đổi.
+    for (let i = 0; i < 6; i++) {
+      const [from, to] = [Math.floor(random() * points.length), Math.floor(random() * points.length)];
+      const moved = points.map((value, at) => value + (at === to ? 1 : 0) - (at === from ? 1 : 0));
+      if (Math.max(...moved) - Math.min(...moved) <= ATTRIBUTE_BUDGET.spread) points.splice(0, points.length, ...moved);
+    }
+    return { number, attributes: Object.fromEntries(ATTRIBUTE_IDS.map((name, i) => [name, points[i] / 100])) as Attributes };
   });
 }
 
@@ -155,11 +189,13 @@ function nameBots(lineup: Member[], body: BodyType): Member[] {
  * Máy tự xếp đội: chọn người hợp nhất cho từng vai trò rồi xếp theo thứ tự phát
  * bóng. Có người chơi thì họ giữ vai đã chọn, để tự động thì vào vai máy đang yếu nhất,
  * và máy nhường số áo cho họ. Cả đội cùng là nam hoặc cùng là nữ theo `body`, mặc định theo người chơi.
- * Mỗi cầu thủ máy có một tên riêng trong đội.
+ * Mỗi cầu thủ máy có một tên riêng trong đội. `isElite` thì tuyển từ `createEliteSquad` thay cho danh sách ngẫu nhiên.
  */
-export function buildLineup(size: TeamSize, random: () => number, human: HumanSlot | null = null, body: BodyType = human?.look.body ?? "male"): Member[] {
+export function buildLineup(
+  size: TeamSize, random: () => number, human: HumanSlot | null = null, body: BodyType = human?.look.body ?? "male", isElite = false,
+): Member[] {
   const roles = ROTATIONS[size];
-  const squad = createSquad(random, human?.number ?? null);
+  const squad = (isElite ? createEliteSquad : createSquad)(random, human?.number ?? null);
   const picks = assign(squad, roles);
   const recruit = (profile: Profile, role: CourtRole): Member => ({ ...profile, role, isHuman: false, look: getBotLook(profile, body), name: "" });
   const finish = (members: Member[]) => nameBots(spreadRareHair(members, body), body);

@@ -214,6 +214,11 @@ export class PlayerControl implements Controllable {
   /** Lúc bắt đầu thu người sau cú vừa rồi. */
   private spentAt = 0;
   private stick: Stick = { x: 0, z: 0, isSprinting: false, isCrouching: false };
+  /**
+   * Máy đang chạy nước rút. Máy không giữ phím như người chơi mà gọi thẳng `motion.run`, nên báo ở đây để thể lực bị
+   * trừ và người xoay theo hướng chạy đúng như khi người chơi giữ phím chạy nhanh.
+   */
+  isRushing = false;
   private modifiers: Modifiers = getModifiers(AVERAGE_ATTRIBUTES);
   private readonly tuned = new Map<Skill, Skill>();
   private isHandHeld = false;
@@ -286,6 +291,16 @@ export class PlayerControl implements Controllable {
     return contactAt + def.duration - clipContact + getClip(def.ends === "seated" ? "A15S" : "A15").duration;
   }
 
+  /** Đà nhảy đang mang người này trôi ngang dọc theo lưới, m/s; đứng dưới sàn thì bằng 0. */
+  get driftZ() {
+    return this.jump?.velocity.z ?? 0;
+  }
+
+  /** Bán kính vòng sai số của đòn này khi chạm đúng nhịp, theo chỉ số và độ mệt lúc này; mét. */
+  getScatter(skill: Skill, power: number) {
+    return getScatterRadius(skill, { power, grade: "perfect", modifiers: this.modifiers, fatigue: this.stamina.fatigue });
+  }
+
   /** Nhảy lên thì ở trên không bao lâu, theo sức bật và độ mệt. */
   get airSeconds() {
     return AIR_SECONDS * Math.sqrt(this.modifiers.jumpHeight * (1 - this.stamina.fatigue * STAMINA_CONFIG.tired.jump));
@@ -331,7 +346,13 @@ export class PlayerControl implements Controllable {
 
   private get isSprinting() {
     const { x, z, isSprinting, isCrouching } = this.stick;
-    return isSprinting && (x !== 0 || z !== 0) && !isCrouching && !this.charge && !this.stamina.isExhausted && !this.player.isBusy;
+    const isWanted = (isSprinting && (x !== 0 || z !== 0) && !isCrouching) || (this.isRushing && this.player.wantsToMove);
+    return isWanted && this.canSprint;
+  }
+
+  /** Lúc này chạy nước rút được không: tay không lấy lực, chưa kiệt sức, người không vướng động tác nào. */
+  get canSprint() {
+    return !this.charge && !this.stamina.isExhausted && !this.player.isBusy;
   }
 
   /** Kỹ năng sẽ ra nếu bấm nút này ngay bây giờ. */
@@ -579,7 +600,7 @@ export class PlayerControl implements Controllable {
       if (swing) {
         const { spin } = swing;
         const power = serve ? serve.power : this.getPower(swing, skill);
-        const radius = getScatterRadius(skill, { power, grade: "perfect", modifiers: this.modifiers, fatigue: this.stamina.fatigue });
+        const radius = this.getScatter(skill, power);
         const { preview, isWide } = this.simulate(from, aimShot(skill, from, view.target, power, 0, spin, radius), radius, power);
         view.preview = preview;
         view.accuracy = { radius, chance: isWide ? 0 : getChance(preview.landing, radius, view.target.x < 0) };

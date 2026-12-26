@@ -12,6 +12,7 @@ import type { Reward } from "@/features/progress/match-reward";
 import { getMatchXp, toSetScores, type MatchReport } from "@/features/progress/match-xp";
 import { seededRandom } from "@/lib/random";
 import { CAMERA_MODES, getPanelInset, type CameraModeId } from "./camera-modes";
+import { isEliteLevel } from "./bot-levels";
 import type { Kits, Match, MatchStart, MatchView } from "./create-match";
 import { buildLineup, type Member } from "./lineup";
 import { MatchHud } from "./match-hud";
@@ -61,6 +62,8 @@ export function MatchViewer() {
   const [reward, setReward] = useState<Reward | null>(null);
 
   const { mode, size, role, attributes, format } = settings;
+  // Cấp tinh nhuệ có cách tuyển người riêng, nên đổi sang hoặc rời cấp đó thì phải dựng lại đội hình.
+  const [isHomeElite, isAwayElite] = [isEliteLevel(mode === "watch" ? settings.homeLevel : settings.level), isEliteLevel(settings.level)];
   // Chỉ xem máy đấu thì không có người chơi để chỉnh.
   const section = mode === "watch" ? "match" : chosenSection;
   const { look, kit, number } = useCharacter();
@@ -68,8 +71,8 @@ export function MatchViewer() {
   const lineups = useMemo((): Lineups => {
     const random = seededRandom(seed);
     const human = mode === "watch" ? null : { number, role, attributes, look };
-    return [buildLineup(size, random, human, look.body), buildLineup(size, random, null, look.body)];
-  }, [seed, size, role, attributes, mode, look, number]);
+    return [buildLineup(size, random, human, look.body, isHomeElite), buildLineup(size, random, null, look.body, isAwayElite)];
+  }, [seed, size, role, attributes, mode, look, number, isHomeElite, isAwayElite]);
   // Xem máy đấu thì hai đội mặc đúng màu trong tên đội; còn lại đội nhà mặc đồng phục người chơi chọn.
   const kits = useMemo((): Kits => [mode === "watch" ? HOME_KIT : kit, AWAY_KIT], [mode, kit]);
   const demo = useMemo(() => getDemo(lineups, kits), [lineups, kits]);
@@ -147,7 +150,7 @@ export function MatchViewer() {
   };
   const { state: roomState, open, close, requestRematch } = useRoom({
     // Khách theo sĩ số của chủ phòng, nên vai đã chọn có thể không có trong đội hình đó.
-    getSquad: (rules) => ({ lineup: buildLineup(rules.size, seededRandom(seed), { number, role, attributes, look }), kit }),
+    getSquad: (rules) => ({ lineup: buildLineup(rules.size, seededRandom(seed), { number, role, attributes, look }, look.body, isEliteLevel(rules.level)), kit }),
     // Hai máy dựng cùng một trận: chủ phòng là đội 0, khách là đội 1, nên bóng, người và màu áo ở cùng một chỗ
     // trên cả hai màn hình. Chủ phòng mặc bộ mình chọn; khách trùng hoặc gần màu thì cả hai máy đổi cho khách bộ khác.
     onBegin(room: Room, { rules, team, lineups, kits, firstServer }: Begin) {

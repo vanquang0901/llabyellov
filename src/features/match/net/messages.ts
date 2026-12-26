@@ -11,7 +11,7 @@ import type { TeamId } from "../sides";
  * Tăng lên khi đổi giao thức, để hai bản web khác nhau không ghép nhầm vào một trận.
  * Riêng khuôn của `hello` và `refuse` phải giữ nguyên mãi, vì hai bản khác nhau báo cho nhau bằng hai tin đó.
  */
-export const PROTOCOL = 8;
+export const PROTOCOL = 12;
 
 export type Triple = [number, number, number];
 /** Vị trí, vận tốc, độ xoáy và độ lắc của bóng ngay sau khi đổi hướng, theo hệ trục sân. */

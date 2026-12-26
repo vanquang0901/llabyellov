@@ -18,6 +18,9 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
         <LoginFormWithNext searchParams={searchParams} />
       </Suspense>
       <p className="text-sm opacity-70">
+        <Link href={ROUTES.forgotPassword} className="font-medium underline underline-offset-4">Quên mật khẩu?</Link>
+      </p>
+      <p className="text-sm opacity-70">
         Chưa có tài khoản?{" "}
         <Link href={ROUTES.register} className="font-medium underline underline-offset-4">Đăng ký bằng email</Link>
       </p>

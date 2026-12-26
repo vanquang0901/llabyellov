@@ -8,7 +8,7 @@ import { siteConfig } from "@/config/site";
 import { createClient } from "@/lib/supabase/server";
 import { getSafeRedirectPath } from "./redirect";
 import { requireUser } from "./session";
-import { ACCOUNT_LIMITS, checkSignUp, cleanName, getSignUpError } from "./validation";
+import { ACCOUNT_LIMITS, checkPassword, checkSignUp, cleanName, getNewPasswordError, getResetRequestError, getSignUpError, isEmail } from "./validation";
 
 export type SignInState = { email?: string; error?: string };
 
@@ -48,6 +48,14 @@ export async function signOut() {
   redirect(ROUTES.login);
 }
 
+/** Đường dẫn đặt trong thư: quay về đúng địa chỉ người dùng đang mở (máy thật, bản xem thử hay localhost), rồi đi tiếp tới `next`. */
+async function getConfirmUrl(next: string) {
+  const origin = (await headers()).get("origin") ?? siteConfig.url;
+  const url = new URL(ROUTES.authConfirm, origin);
+  url.searchParams.set("next", next);
+  return url.href;
+}
+
 export type SignUpState = {
   displayName?: string;
   email?: string;
@@ -70,17 +78,12 @@ export async function signUp(
   const problem = checkSignUp({ displayName, email, password, confirm });
   if (problem) return { displayName, email, error: problem };
 
-  // Đường dẫn trong thư phải quay về đúng địa chỉ người dùng đang mở (máy thật, bản xem thử hay localhost).
-  const origin = (await headers()).get("origin") ?? siteConfig.url;
-  const confirmUrl = new URL(ROUTES.authConfirm, origin);
-  confirmUrl.searchParams.set("next", next);
-
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     // Tên hiển thị đi vào hồ sơ qua trigger on_auth_user_created.
-    options: { data: { display_name: displayName }, emailRedirectTo: confirmUrl.href },
+    options: { data: { display_name: displayName }, emailRedirectTo: await getConfirmUrl(next) },
   });
 
   if (error) {
@@ -114,4 +117,49 @@ export async function updateDisplayName(
   }
   revalidatePath(ROUTES.dashboard);
   return { displayName, isSaved: true };
+}
+
+export type ResetRequestState = {
+  email?: string;
+  error?: string;
+  /** Đã nhận yêu cầu cho địa chỉ này. Không nói địa chỉ đó có tài khoản hay không. */
+  sentTo?: string;
+};
+
+/** Xin thư đặt lại mật khẩu. Đường dẫn trong thư đăng nhập người dùng rồi đưa họ tới trang đặt mật khẩu mới. */
+export async function requestPasswordReset(
+  _previousState: ResetRequestState,
+  formData: FormData,
+): Promise<ResetRequestState> {
+  const email = String(formData.get("email") ?? "").trim();
+  if (!isEmail(email)) return { email, error: "Email không hợp lệ." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: await getConfirmUrl(ROUTES.resetPassword) });
+  if (error) {
+    if (getResetRequestError(error.code) === getResetRequestError(undefined)) console.error("requestPasswordReset failed", error);
+    return { email, error: getResetRequestError(error.code) };
+  }
+  return { sentTo: email };
+}
+
+export type NewPasswordState = { error?: string; isDone?: boolean };
+
+/** Đặt mật khẩu mới cho tài khoản đang đăng nhập (vừa vào bằng đường dẫn trong thư đặt lại mật khẩu). */
+export async function updatePassword(
+  _previousState: NewPasswordState,
+  formData: FormData,
+): Promise<NewPasswordState> {
+  await requireUser();
+  const password = String(formData.get("password") ?? "");
+  const problem = checkPassword(password, String(formData.get("confirm") ?? ""));
+  if (problem) return { error: problem };
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) {
+    if (getNewPasswordError(error.code) === getNewPasswordError(undefined)) console.error("updatePassword failed", error);
+    return { error: getNewPasswordError(error.code) };
+  }
+  return { isDone: true };
 }

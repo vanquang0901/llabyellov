@@ -177,7 +177,7 @@ const ACCELERATION = 9;
  * chạy, nên nhanh như lúc lên lưới; đang giữ chuột lấy lực (`guard`) thì mặt vẫn nhìn bóng, lùi là đi giật lùi
  * nên chậm. Chạy nước rút thì quay người theo hướng chạy, nên hướng nào cũng nhanh như nhau.
  */
-const SPEEDS = {
+export const SPEEDS = {
   run: { forward: 5, backward: 5, side: 4 },
   guard: { forward: 5, backward: 3, side: 4 },
   sprint: { forward: 6.4, backward: 6.4, side: 6.4 },

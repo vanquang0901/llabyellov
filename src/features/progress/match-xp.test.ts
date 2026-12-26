@@ -3,10 +3,14 @@ import { describe, expect, it } from "vitest";
 import { FORMATS, Scoreboard, type FormatId } from "@/features/match/match-rules";
 import { createStats, type PlayerStats } from "@/features/match/match-stats";
 import { seededRandom } from "@/lib/random";
-import { describeBreakdown } from "./match-reward";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { RecordOutcome } from "./account";
+import { describeBreakdown, IDLE_NOTE, MatchReward } from "./match-reward";
 import { countSets, getMatchXp, getMinSeconds, isFinishedMatch, isPlausibleStats, toSetScores, XP_RULES, type MatchReport, type SetScore } from "./match-xp";
 
-const stats = (change: Partial<PlayerStats> = {}): PlayerStats => ({ ...createStats(), ...change });
+/** Mốc so sánh: người chơi chạm bóng đúng một lần, vừa đủ để trận được tính điểm. */
+const stats = (change: Partial<PlayerStats> = {}): PlayerStats => ({ ...createStats(), touches: 1, ...change });
 const xp = (report: Partial<Pick<MatchReport, "mode" | "level" | "sets" | "stats">>) =>
   getMatchXp({ mode: "online", level: null, sets: [[15, 10]], stats: stats(), ...report });
 
@@ -17,7 +21,7 @@ describe("điểm kinh nghiệm của một trận", () => {
     const full = xp({ sets: [[25, 20]] }).xp;
     const bestOf3 = xp({ sets: [[25, 20], [25, 20]] }).xp;
     const bestOf5 = xp({ sets: [[25, 20], [20, 25], [25, 20], [25, 20]] }).xp;
-    expect([quick, single, full, bestOf3, bestOf5]).toEqual([20, 50, 90, 180, 360]);
+    expect([quick, single, full, bestOf3, bestOf5]).toEqual([21, 51, 91, 181, 361]);
     // Set giằng co kéo dài cũng được thêm.
     expect(xp({ sets: [[27, 25]] }).xp).toBeGreaterThan(full);
   });
@@ -39,7 +43,7 @@ describe("điểm kinh nghiệm của một trận", () => {
     expect(xp({ stats: stats({ kills: 1 }) }).xp - plain).toBe(XP_RULES.kill);
     expect(xp({ stats: stats({ aces: 1 }) }).xp - plain).toBe(XP_RULES.ace);
     expect(xp({ stats: stats({ blocks: 1 }) }).xp - plain).toBe(XP_RULES.block);
-    expect(xp({ stats: stats({ touches: 3, perfects: 2 }) }).xp - plain).toBe(3 * XP_RULES.touch + 2 * XP_RULES.perfect);
+    expect(xp({ stats: stats({ touches: 4, perfects: 2 }) }).xp - plain).toBe(3 * XP_RULES.touch + 2 * XP_RULES.perfect);
     expect(xp({ stats: stats({ kills: 2, faults: 1 }) }).xp - plain).toBe(2 * XP_RULES.kill - XP_RULES.fault);
     expect(XP_RULES.ace).toBeGreaterThan(XP_RULES.block);
     expect(XP_RULES.block).toBeGreaterThan(XP_RULES.kill);
@@ -55,9 +59,22 @@ describe("điểm kinh nghiệm của một trận", () => {
   it("đấu với người được trọn điểm, đấu với máy thì theo độ khó", () => {
     const played = { sets: [[25, 20]] as SetScore[], stats: stats({ kills: 5 }) };
     const online = getMatchXp({ mode: "online", level: null, ...played }).xp;
-    const [easy, normal, hard] = (["easy", "normal", "hard"] as const).map((level) => getMatchXp({ mode: "solo", level, ...played }).xp);
-    expect(online).toBe(120);
+    const [easy, normal, hard, hell] = (["easy", "normal", "hard", "hell"] as const).map((level) => getMatchXp({ mode: "solo", level, ...played }).xp);
+    expect(online).toBe(121);
     expect([easy, normal, hard]).toEqual([48, 72, 96]);
+    // Thắng được máy cấp Hell thì đáng điểm như thắng một người thật.
+    expect(hell).toBe(online);
+  });
+
+  it("cả trận không chạm bóng lần nào thì không có điểm, dù thắng hay thua; chạm một lần là được tính", () => {
+    const idle = createStats();
+    expect(XP_RULES.minTouches).toBe(1);
+    expect(xp({ sets: [[0, 7]], stats: idle })).toMatchObject({ isIdle: true, isWin: false, xp: 0 });
+    // Đồng đội máy gánh cả trận thì người đứng yên cũng không được gì.
+    expect(xp({ sets: [[25, 20], [25, 20]], stats: idle })).toMatchObject({ isIdle: true, isWin: true, xp: 0 });
+    expect(xp({ mode: "solo", level: "hard", sets: [[15, 10]], stats: idle }).xp).toBe(0);
+    expect(xp({ sets: [[0, 7]], stats: stats() })).toMatchObject({ isIdle: false, xp: 7 });
+    expect(xp({ sets: [[25, 20], [25, 20]], stats: stats() })).toMatchObject({ isIdle: false, xp: 181 });
   });
 
   it("điểm luôn là số nguyên không âm, với mọi trận hợp lệ", () => {
@@ -72,8 +89,8 @@ describe("điểm kinh nghiệm của một trận", () => {
   });
 
   it("giải thích cách ra con số thành một dòng", () => {
-    expect(describeBreakdown(xp({ mode: "solo", level: "normal", stats: stats({ kills: 3 }) }), "normal")).toBe("Độ dài trận 50 + thành tích 18, đấu với máy vừa ×60%");
-    expect(describeBreakdown(xp({ sets: [[10, 15]] }), null)).toBe("Độ dài trận 50 + thành tích 0, đấu với người ×100%, thua ×50%");
+    expect(describeBreakdown(xp({ mode: "solo", level: "normal", stats: stats({ kills: 3 }) }), "normal")).toBe("Độ dài trận 50 + thành tích 19, đấu với máy vừa ×60%");
+    expect(describeBreakdown(xp({ sets: [[10, 15]] }), null)).toBe("Độ dài trận 50 + thành tích 1, đấu với người ×100%, thua ×50%");
   });
 });
 
@@ -141,22 +158,35 @@ describe("kiểm một bản ghi trận trước khi gửi", () => {
 
 describe("hàm cấp điểm trên máy chủ", () => {
   const folder = `${process.cwd()}/supabase/migrations`;
-  const sql = readdirSync(folder).filter((name) => name.endsWith(".sql")).sort().map((name) => readFileSync(`${folder}/${name}`, "utf8")).join("\n");
-  /** Giá trị cuối cùng được gán cho hằng số `c_...` trong các file migration. */
+  const files = readdirSync(folder).filter((name) => name.endsWith(".sql")).sort().map((name) => readFileSync(`${folder}/${name}`, "utf8"));
+  /** Bản mới nhất của hàm `record_match`: migration sau thay nguyên hàm của migration trước. */
+  const sql = files.join("\n").split(/create (?:or replace )?function public\.record_match\(/).at(-1)!.split("\n$$;")[0];
+  /** Giá trị của hằng số `c_...` trong bản đó. */
   const read = (name: string) => {
     const values = [...sql.matchAll(new RegExp(`\\b${name} constant integer := (\\d+);`, "g"))].map(([, value]) => Number(value));
-    expect(values.length, name).toBeGreaterThan(0);
-    return values.at(-1);
+    expect(values, name).toHaveLength(1);
+    return values[0];
   };
 
+  it("có ít nhất một migration định nghĩa hàm, và bản mới nhất là một hàm trọn vẹn", () => {
+    expect(files.join("\n")).toMatch(/create (?:or replace )?function public\.record_match\(/);
+    expect(sql).toContain("returns jsonb");
+    expect(sql).toContain("security definer");
+    expect(sql.trimEnd().endsWith("end;")).toBe(true);
+  });
+
   it("dùng đúng các hằng số của công thức phía ứng dụng", () => {
-    const { perPoint, kill, ace, block, touch, perfect, fault, modePercent, lossPercent, maxSetPoints, maxTouchesPerPoint, minSecondsPerPoint } = XP_RULES;
+    const { perPoint, kill, ace, block, touch, perfect, fault, modePercent, lossPercent, minTouches, maxSetPoints, maxTouchesPerPoint, minSecondsPerPoint } = XP_RULES;
     expect({
       perPoint: read("c_per_point"), kill: read("c_kill"), ace: read("c_ace"), block: read("c_block"), touch: read("c_touch"),
-      perfect: read("c_perfect"), fault: read("c_fault"), lossPercent: read("c_loss_percent"), maxSetPoints: read("c_max_set_points"),
+      perfect: read("c_perfect"), fault: read("c_fault"), lossPercent: read("c_loss_percent"), minTouches: read("c_min_touches"), maxSetPoints: read("c_max_set_points"),
       maxTouchesPerPoint: read("c_max_touches_per_point"), minSecondsPerPoint: read("c_min_seconds_per_point"),
-    }).toEqual({ perPoint, kill, ace, block, touch, perfect, fault, lossPercent, maxSetPoints, maxTouchesPerPoint, minSecondsPerPoint });
-    expect({ online: read("c_online_percent"), hard: read("c_hard_percent"), normal: read("c_normal_percent"), easy: read("c_easy_percent") }).toEqual(modePercent);
+    }).toEqual({ perPoint, kill, ace, block, touch, perfect, fault, lossPercent, minTouches, maxSetPoints, maxTouchesPerPoint, minSecondsPerPoint });
+    // Mọi hằng số của công thức đều đã được so, không sót cái nào mới thêm.
+    expect(sql.match(/\bc_\w+ constant integer := /g)).toHaveLength(Object.keys(XP_RULES).length - 1 + Object.keys(modePercent).length);
+    expect({
+      online: read("c_online_percent"), hell: read("c_hell_percent"), hard: read("c_hard_percent"), normal: read("c_normal_percent"), easy: read("c_easy_percent"),
+    }).toEqual(modePercent);
   });
 
   it("biết đúng các thể thức của game", () => {
@@ -164,5 +194,47 @@ describe("hàm cấp điểm trên máy chủ", () => {
       expect(sql).toContain(`when '${id}' then v_points := ${points}; v_sets_to_win := ${setsToWin}; v_deciding := ${decidingPoints};`);
     }
     expect(sql.match(/when '\w+' then v_points := /g)).toHaveLength(Object.keys(FORMATS).length);
+  });
+});
+
+describe("phần điểm kinh nghiệm trong bảng kết quả", () => {
+  const show = (outcome: RecordOutcome | "saving", played: PlayerStats = stats({ kills: 2 }), sets: SetScore[] = [[15, 10]]) => {
+    const breakdown = getMatchXp({ mode: "solo", level: "normal", sets, stats: played });
+    const html = renderToStaticMarkup(createElement(MatchReward, { reward: { id: "m", breakdown, level: "normal", stats: played, outcome }, onRetry: () => {} }));
+    return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  const saved = (xp: number): RecordOutcome => ({ status: "saved", xp, totalXp: 90 + xp, previousXp: 90, isNew: true });
+
+  it("ghi được thì hiện điểm vừa nhận, cách tính và cấp mới nếu lên cấp", () => {
+    const text = show(saved(37));
+    expect(text).toContain("+37 điểm kinh nghiệm");
+    expect(text).toContain("Lên cấp 2!");
+    expect(text).toContain("Độ dài trận 50 + thành tích 13, đấu với máy vừa ×60%");
+    expect(show(saved(5))).not.toContain("Lên cấp");
+  });
+
+  it("không chạm bóng lần nào thì báo rõ là trận không có điểm, thay cho dòng +0", () => {
+    const text = show(saved(0), createStats(), [[0, 7]]);
+    expect(text).toContain(IDLE_NOTE);
+    expect(text).not.toContain("+0");
+    expect(text).not.toContain("Độ dài trận");
+    // Khách cũng thấy đúng lý do, không phải lời mời đăng nhập để nhận 0 điểm.
+    const guest = show({ status: "guest" }, createStats(), [[0, 7]]);
+    expect(guest).toContain(IDLE_NOTE);
+    expect(guest).not.toContain("Đăng nhập");
+  });
+
+  it("máy chủ còn dùng luật cũ và vẫn cấp điểm thì hiện đúng số máy chủ đã cộng", () => {
+    const text = show(saved(4), createStats(), [[0, 7]]);
+    expect(text).toContain("+4 điểm kinh nghiệm");
+    expect(text).not.toContain(IDLE_NOTE);
+  });
+
+  it("khách thấy trận đáng bao nhiêu điểm và lời mời đăng nhập; máy chủ từ chối hay lỗi mạng thì có lời báo riêng", () => {
+    expect(show({ status: "guest" })).toMatch(/Trận này đáng 37 điểm kinh nghiệm .* Đăng nhập hoặc tạo tài khoản/);
+    expect(show({ status: "rejected", reason: "too_soon" })).toContain("kết thúc quá sát trận trước");
+    expect(show({ status: "rejected", reason: "invalid" })).toContain("Máy chủ không nhận kết quả");
+    expect(show({ status: "failed" })).toMatch(/Chưa ghi được 37 điểm kinh nghiệm của trận này\. Thử lại/);
+    expect(show("saving")).toContain("Đang ghi điểm kinh nghiệm");
   });
 });

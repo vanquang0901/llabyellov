@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSignUp, cleanName, getSignUpError, isLoginNotice } from "./validation";
+import { checkPassword, checkSignUp, cleanName, getNewPasswordError, getResetRequestError, getSignUpError, isEmail, isLoginNotice } from "./validation";
 
 const input = { displayName: "An Nguyễn", email: "an@example.com", password: "mat-khau-dai", confirm: "mat-khau-dai" };
 
@@ -42,5 +42,30 @@ describe("biểu mẫu đăng ký", () => {
     expect(isLoginNotice("<script>")).toBe(false);
     expect(isLoginNotice(["confirmed"])).toBe(false);
     expect(isLoginNotice("toString")).toBe(false);
+  });
+});
+
+describe("quên mật khẩu", () => {
+  it("email xin thư phải đúng dạng", () => {
+    expect(isEmail("an@example.com")).toBe(true);
+    for (const email of ["", "an", "an@example", "a n@example.com", `${"a".repeat(250)}@x.vn`]) expect(isEmail(email), email).toBe(false);
+  });
+
+  it("mật khẩu mới theo cùng giới hạn như lúc đăng ký", () => {
+    expect(checkPassword("mat-khau-moi", "mat-khau-moi")).toBeNull();
+    expect(checkPassword("1234567", "1234567")).toMatch(/ít nhất 8 ký tự/);
+    expect(checkPassword("ễ".repeat(30), "ễ".repeat(30))).toBe("Mật khẩu quá dài.");
+    expect(checkPassword("mat-khau-moi", "mat-khau-khac")).toMatch(/không giống nhau/);
+    expect(checkPassword("", "")).toMatch(/ít nhất 8 ký tự/);
+  });
+
+  it("lỗi của máy chủ khi xin thư và khi đặt mật khẩu mới được nói bằng lời", () => {
+    expect(getResetRequestError("over_email_send_rate_limit")).toMatch(/thử lại sau ít phút/);
+    expect(getResetRequestError("email_address_not_authorized")).toMatch(/dịch vụ gửi thư riêng/);
+    expect(getResetRequestError("something_new")).toBe(getResetRequestError(undefined));
+    expect(getNewPasswordError("same_password")).toMatch(/phải khác mật khẩu đang dùng/);
+    expect(getNewPasswordError("weak_password")).toMatch(/quá yếu/);
+    expect(getNewPasswordError("session_not_found")).toMatch(/xin thư đặt lại mật khẩu mới/);
+    expect(getNewPasswordError("something_new")).toBe(getNewPasswordError(undefined));
   });
 });

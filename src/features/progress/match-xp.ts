@@ -20,9 +20,11 @@ export const XP_RULES = {
   /** Mỗi lỗi làm đội mình mất điểm bị trừ chừng này. */
   fault: 3,
   /** Phần trăm theo loại trận: đấu với người thật được trọn, đấu với máy thì theo độ khó. */
-  modePercent: { online: 100, hard: 80, normal: 60, easy: 40 },
+  modePercent: { online: 100, hell: 100, hard: 80, normal: 60, easy: 40 },
   /** Thua thì chỉ nhận một nửa. */
   lossPercent: 50,
+  /** Cả trận phải chạm bóng hợp lệ ít nhất chừng này lần, không thì trận không có điểm: treo máy chờ thua không kiếm được gì. */
+  minTouches: 1,
   /** Giới hạn máy chủ dùng để gạt bản ghi vô lý: điểm cao nhất của một set, và số lần chạm bóng tối đa cho mỗi điểm số. */
   maxSetPoints: 99,
   maxTouchesPerPoint: 12,
@@ -55,6 +57,8 @@ export type XpBreakdown = {
   modePercent: number;
   resultPercent: number;
   isWin: boolean;
+  /** Người chơi gần như không chạm bóng cả trận (dưới `XP_RULES.minTouches`), nên trận không có điểm. */
+  isIdle: boolean;
   /** Điểm kinh nghiệm cuối cùng. */
   xp: number;
 };
@@ -94,7 +98,7 @@ export function isPlausibleStats({ sets, stats }: Pick<MatchReport, "sets" | "st
 
 /** Điểm kinh nghiệm của một trận đã đánh xong, kèm từng phần để giải thích cho người chơi. */
 export function getMatchXp({ mode, level, sets, stats }: Pick<MatchReport, "mode" | "level" | "sets" | "stats">): XpBreakdown {
-  const { perPoint, kill, ace, block, touch, perfect, fault, modePercent, lossPercent } = XP_RULES;
+  const { perPoint, kill, ace, block, touch, perfect, fault, modePercent, lossPercent, minTouches } = XP_RULES;
   const base = perPoint * sum(sets.flat());
   const earned = kill * stats.kills + ace * stats.aces + block * stats.blocks + touch * stats.touches + perfect * stats.perfects - fault * stats.faults;
   const performance = Math.min(base, Math.max(0, earned));
@@ -102,7 +106,9 @@ export function getMatchXp({ mode, level, sets, stats }: Pick<MatchReport, "mode
   const isWin = own > opponent;
   const percent = mode === "online" ? modePercent.online : modePercent[level ?? "easy"];
   const resultPercent = isWin ? 100 : lossPercent;
-  return { base, performance, modePercent: percent, resultPercent, isWin, xp: Math.floor(((base + performance) * percent * resultPercent) / 10_000) };
+  const isIdle = stats.touches < minTouches;
+  const xp = isIdle ? 0 : Math.floor(((base + performance) * percent * resultPercent) / 10_000);
+  return { base, performance, modePercent: percent, resultPercent, isWin, isIdle, xp };
 }
 
 /** Giây tối thiểu phải cách trận được ghi trước đó. */
