@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
@@ -33,6 +33,6 @@
   },
   "packageManager": "pnpm@12.4.1",
   "engines": {
-    "node": "24.x"
+    "node": "26.x"
   }
 }
