@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { isApiPath, isPublicPage, ROUTES } from "@/config/routes";
+import { GUEST_PAGES, isApiPath, isPublicPage, ROUTES } from "@/config/routes";
 import { updateSession } from "@/lib/supabase/proxy";
 
 export async function proxy(request: NextRequest) {
@@ -17,7 +17,7 @@ export async function proxy(request: NextRequest) {
     return redirect(loginUrl);
   }
 
-  if (isAuthenticated && pathname === ROUTES.login) {
+  if (isAuthenticated && GUEST_PAGES.includes(pathname)) {
     return redirect(new URL(ROUTES.dashboard, request.url));
   }
 
